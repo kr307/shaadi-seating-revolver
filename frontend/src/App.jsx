@@ -1,29 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  ArrowRightLeft,
-  Flame,
-  LayoutGrid,
-  Map as MapIcon,
-  RotateCcw,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  UserPlus,
-  Users,
-} from 'lucide-react';
+import { Search } from 'lucide-react';
 import demoDataset from '../../demo_400.json';
 import { isLiveBackendConfigured, simulateLateRsvp, solveSeating } from './api';
-import BookMyShowFloor from './components/BookMyShowFloor';
 import Floorplan2D from './components/Floorplan2D';
+import RulesView from './components/RulesView';
+import TableDirectory from './components/TableDirectory';
 import TableInspector from './components/TableInspector';
 
 export default function App() {
   const [solution, setSolution] = useState(null);
   const [lateApplied, setLateApplied] = useState(false);
-  const [viewMode, setViewMode] = useState('grid');
+  const [activeTab, setActiveTab] = useState('tables'); // 'tables' | 'map' | 'rules'
   const [selectedTableId, setSelectedTableId] = useState('T01');
-  const [selectedKeepApartId, setSelectedKeepApartId] = useState('KAP_001');
   const [filterTier, setFilterTier] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -32,14 +20,6 @@ export default function App() {
   useEffect(() => {
     handleInitialSolve();
   }, []);
-
-  const allGuests = useMemo(() => {
-    const base = demoDataset.guests;
-    if (lateApplied && demoDataset.simulated_late_rsvp?.guests) {
-      return [...base, ...demoDataset.simulated_late_rsvp.guests];
-    }
-    return base;
-  }, [lateApplied]);
 
   const guestMap = useMemo(() => {
     const map = new Map();
@@ -119,16 +99,6 @@ export default function App() {
     return matchingTables;
   }, [searchQuery, solution, guestMap]);
 
-  const activeKeepApartLine = useMemo(() => {
-    if (!selectedKeepApartId) return null;
-    const pair = demoDataset.constraints.keep_apart_pairs.find((p) => p.rule_id === selectedKeepApartId);
-    if (!pair) return null;
-    const ta = tableMap.get(guestToTable.get(pair.guest_a));
-    const tb = tableMap.get(guestToTable.get(pair.guest_b));
-    if (!ta || !tb || ta.table_id === tb.table_id) return null;
-    return { from: ta, to: tb, pair };
-  }, [selectedKeepApartId, guestToTable, tableMap]);
-
   async function handleInitialSolve() {
     setLoading(true);
     setError('');
@@ -164,276 +134,227 @@ export default function App() {
     () => demoDataset.tables.reduce((sum, t) => sum + t.capacity, 0),
     []
   );
-  const warmSeats = useMemo(
-    () => demoDataset.tables.filter((t) => t.warmth_tier === 'warm').reduce((sum, t) => sum + t.capacity, 0),
-    []
-  );
-  const warmPreferringCount = useMemo(
-    () => allGuests.filter((g) => g.prefers_warm_table).length,
-    [allGuests]
-  );
 
   const selectedTable = tableMap.get(selectedTableId) || demoDataset.tables[0];
   const seatedAtSelected = solution?.assignments?.[selectedTable.table_id] || [];
-  const hardViolations = solution?.metrics?.hard_violations ?? 0;
+  const metrics = solution?.metrics;
 
   return (
-    <div className="min-h-screen bg-[#F5F6FA] text-slate-900">
-      {/* Crisp White Header */}
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-6 py-3.5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F84464] text-white shadow-sm">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
-                Shaadi Seating Revolver
-              </h1>
-              <p className="text-xs text-slate-500">
-                {demoDataset.event.title} · {demoDataset.event.venue_name}
-              </p>
-            </div>
+    <div className="min-h-screen bg-[#F3F4F6] text-[#0F1111]">
+      {/* Amazon-style Top Bar */}
+      <header className="bg-[#232F3E] text-white">
+        <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div>
+            <h1 className="text-base font-bold tracking-tight sm:text-lg">
+              Shaadi Seating Planner
+            </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 sm:inline-flex">
-              <span className="h-2 w-2 rounded-full bg-[#1EA83C]" />
-              {isLiveBackendConfigured() ? 'AWS Live' : 'Local Solver'}
-            </span>
-
-            <button
-              type="button"
-              onClick={handleInitialSolve}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              {lateApplied ? 'Reset (400)' : 'Re-Solve'}
-            </button>
+            {lateApplied && (
+              <button
+                type="button"
+                onClick={handleInitialSolve}
+                disabled={loading}
+                className="rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-50"
+              >
+                Reset to 400 guests
+              </button>
+            )}
 
             <button
               type="button"
               onClick={handleSimulateLateRsvp}
               disabled={loading || lateApplied}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#F84464] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#e13756] disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <UserPlus className="h-3.5 w-3.5" />
-              {lateApplied ? 'Chawla Family Seated ✓' : '+ Add Late RSVP (Chawla)'}
+              {lateApplied ? 'Chawla family seated' : 'Simulate Late RSVP (+6 Chawla)'}
             </button>
+          </div>
+        </div>
+
+        {/* Clean Secondary Navigation Strip */}
+        <div className="border-t border-white/10 bg-[#37475A]">
+          <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-2 px-4 sm:px-6">
+            <nav className="flex items-center gap-1 text-xs font-medium">
+              {[
+                { id: 'tables', label: 'Seating Plan' },
+                { id: 'map', label: 'Floorplan Map' },
+                { id: 'rules', label: 'Rules & Conflicts' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`border-b-2 px-3 py-2.5 transition-colors ${activeTab === tab.id
+                    ? 'border-[#FF9900] text-white'
+                    : 'border-transparent text-slate-300 hover:text-white'
+                    }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </nav>
+
+            <span className="py-2 text-[11px] text-slate-300">
+              {isLiveBackendConfigured() ? 'Connected to AWS API' : 'Local solver mode'}
+            </span>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1400px] space-y-5 px-6 py-6">
-        {/* Clean 4 Stat Cards */}
-        <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard
-            icon={<Users className="h-5 w-5 text-slate-600" />}
-            label="Guests Seated"
-            value={`${solution?.metrics?.total_guests_seated ?? 0} / ${totalSeats}`}
-            sub={`${demoDataset.tables.length} tables · ${totalSeats - (solution?.metrics?.total_guests_seated ?? 0)} open seats`}
-          />
-          <StatCard
-            icon={<ShieldCheck className="h-5 w-5 text-[#1EA83C]" />}
-            label="Safety & Family Rules"
-            value={hardViolations === 0 ? 'All Clear ✓' : `${hardViolations} Issues`}
-            sub="Elders safe from cold · Wheelchairs & rivals sorted"
-            accent={hardViolations === 0 ? 'emerald' : 'rose'}
-          />
-          <StatCard
-            icon={<Flame className="h-5 w-5 text-amber-500" />}
-            label="Warm Requests Filled"
-            value={`${solution?.metrics?.warm_preferences_satisfied ?? 0} / ${warmPreferringCount}`}
-            sub={`${warmSeats} warm seats total (high demand)`}
-          />
-          <StatCard
-            icon={<ArrowRightLeft className="h-5 w-5 text-violet-600" />}
-            label="Guests Moved (Churn)"
-            value={`${solution?.metrics?.guests_moved_from_previous ?? 0}`}
-            sub={
-              lateApplied
-                ? 'Only 1 family shifted to fit Chawla family'
-                : 'Minimal shift when someone RSVPs late'
-            }
-            accent={lateApplied ? 'violet' : undefined}
-          />
+      <main className="mx-auto max-w-[1320px] space-y-4 px-4 py-5 sm:px-6">
+        {/* Single-Line Clean Summary Bar */}
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#D5D9D9] bg-white px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+            <span>
+              Seated:{' '}
+              <strong className="text-[#0F1111]">
+                {metrics?.total_guests_seated ?? 0} of {totalSeats}
+              </strong>{' '}
+              ({demoDataset.tables.length} tables)
+            </span>
+            <span>
+              Warm preferences met:{' '}
+              <strong className="text-[#0F1111]">{metrics?.warm_preferences_satisfied ?? 0}</strong>
+            </span>
+            <span>
+              Rule conflicts:{' '}
+              <strong className={(metrics?.hard_violations ?? 0) === 0 ? 'text-[#067D62]' : 'text-[#B12704]'}>
+                {metrics?.hard_violations ?? 0}
+              </strong>
+            </span>
+            {lateApplied && (
+              <span>
+                Guests moved:{' '}
+                <strong className="text-[#007185]">{metrics?.guests_moved_from_previous ?? 0}</strong>
+              </span>
+            )}
+          </div>
+
+          {activeTab !== 'rules' && (
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#565959]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search guest, family, or T01"
+                className="w-full rounded-md border border-[#888C8C] bg-white py-1.5 pr-3 pl-8 text-xs text-[#0F1111] placeholder:text-[#565959] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+              />
+            </div>
+          )}
         </section>
 
         {error && (
-          <div className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800">
-            <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600" />
-            <span>{error}</span>
+          <div className="rounded-lg border border-[#B12704]/40 bg-[#FDF3F2] px-4 py-3 text-xs text-[#B12704]">
+            {error}
           </div>
         )}
 
-        {/* Late RSVP Banner */}
+        {/* Late RSVP Plain-English Change Notice */}
         {lateApplied && (
-          <section className="rounded-2xl border border-rose-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-[#F84464]">
-                  Late Arrival Handled Smoothly
-                </p>
-                <p className="mt-0.5 text-sm text-slate-700">
-                  Seated all 6 members of <strong className="text-slate-900">Chawla Family</strong> together
-                  (including 1 wheelchair grandparent) by moving only{' '}
-                  <strong className="text-violet-700">
-                    {solution?.metrics?.guests_moved_from_previous ?? 0} guests
-                  </strong>
-                  .
-                </p>
-              </div>
-              {solution?.metrics?.moved_guests?.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {solution.metrics.moved_guests.map((m) => (
-                    <button
-                      key={m.guest_id}
-                      type="button"
-                      onClick={() => setSelectedTableId(m.to_table)}
-                      className="rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-medium text-violet-800 hover:bg-violet-100"
-                    >
-                      {m.name}: {m.from_table} → {m.to_table}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+          <section className="rounded-lg border border-[#C45500]/40 bg-[#FFF8F3] px-4 py-3 text-xs text-[#0F1111]">
+            <p>
+              <strong>Late RSVP updated:</strong> Seated all 6 members of the Chawla family together at{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  const tid = [...lateRsvpTableIds][0];
+                  if (tid) setSelectedTableId(tid);
+                }}
+                className="font-semibold text-[#007185] hover:underline"
+              >
+                {[...lateRsvpTableIds].join(', ')}
+              </button>
+              . Moved <strong>{metrics?.guests_moved_from_previous ?? 0}</strong> existing guests (
+              {(metrics?.moved_guests || []).map((m) => `${m.name}: ${m.from_table} → ${m.to_table}`).join(', ')}).
+            </p>
           </section>
         )}
 
-        {/* Clean Filter & Search Toolbar */}
-        <section className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Zone Filter Bar (only on Seating Plan & Map) */}
+        {activeTab !== 'rules' && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             {[
-              { id: 'all', label: `All (${demoDataset.tables.length})` },
+              { id: 'all', label: 'All tables (45)' },
               { id: 'warm', label: 'Warm (18)' },
               { id: 'moderate', label: 'Moderate (17)' },
               { id: 'draughty', label: 'Breeze (10)' },
-              { id: 'wheelchair', label: 'Wheelchair (14)' },
-              ...(lateApplied ? [{ id: 'changed', label: 'Chawla / Moved' }] : []),
+              { id: 'wheelchair', label: 'Wheelchair accessible (14)' },
+              ...(lateApplied ? [{ id: 'changed', label: 'Changed by late RSVP' }] : []),
             ].map((chip) => (
               <button
                 key={chip.id}
                 type="button"
                 onClick={() => setFilterTier(chip.id)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                  filterTier === chip.id
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
-                }`}
+                className={`rounded-md border px-3 py-1.5 font-medium transition-colors ${filterTier === chip.id
+                  ? 'border-[#007185] bg-[#EDFDFF] text-[#007185]'
+                  : 'border-[#D5D9D9] bg-white text-[#0F1111] hover:bg-[#F7FAFA]'
+                  }`}
               >
                 {chip.label}
               </button>
             ))}
           </div>
+        )}
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative min-w-[210px] sm:w-64">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search guest, family, T01..."
-                className="w-full rounded-xl border border-slate-200 bg-white py-2 pr-3 pl-9 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#F84464] focus:outline-none"
-              />
+        {/* Active View */}
+        {activeTab === 'rules' ? (
+          <RulesView
+            metrics={metrics}
+            keepApartPairs={demoDataset.constraints.keep_apart_pairs}
+            guestMap={guestMap}
+            guestToTable={guestToTable}
+            onJumpToTable={(tid) => {
+              setSelectedTableId(tid);
+              setActiveTab('tables');
+            }}
+          />
+        ) : (
+          <section className="grid gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-8">
+              {activeTab === 'tables' ? (
+                <TableDirectory
+                  tables={demoDataset.tables}
+                  assignments={solution?.assignments || {}}
+                  guestMap={guestMap}
+                  selectedTableId={selectedTable.table_id}
+                  onSelectTable={setSelectedTableId}
+                  highlightedTableIds={highlightedTableIds}
+                  changedTableIds={changedTableIds}
+                  lateRsvpTableIds={lateRsvpTableIds}
+                  movedGuestLookup={movedGuestLookup}
+                  filterTier={filterTier}
+                />
+              ) : (
+                <Floorplan2D
+                  tables={demoDataset.tables}
+                  assignments={solution?.assignments || {}}
+                  selectedTableId={selectedTable.table_id}
+                  onSelectTable={setSelectedTableId}
+                  highlightedTableIds={highlightedTableIds}
+                  changedTableIds={changedTableIds}
+                  lateRsvpTableIds={lateRsvpTableIds}
+                  filterTier={filterTier}
+                />
+              )}
             </div>
 
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs shadow-2xs">
-              <button
-                type="button"
-                onClick={() => setViewMode('grid')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition ${
-                  viewMode === 'grid' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Seat Grid
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('map')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition ${
-                  viewMode === 'map' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <MapIcon className="h-3.5 w-3.5" />
-                Hall Map
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Main Workspace */}
-        <section className="grid gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-8">
-            {viewMode === 'grid' ? (
-              <BookMyShowFloor
-                tables={demoDataset.tables}
-                assignments={solution?.assignments || {}}
+            <div className="lg:col-span-4">
+              <TableInspector
+                table={selectedTable}
+                seatedGuestIds={seatedAtSelected}
                 guestMap={guestMap}
-                selectedTableId={selectedTable.table_id}
-                onSelectTable={setSelectedTableId}
-                highlightedTableIds={highlightedTableIds}
-                changedTableIds={changedTableIds}
-                lateRsvpTableIds={lateRsvpTableIds}
+                guestToTable={guestToTable}
+                keepApartPairs={demoDataset.constraints.keep_apart_pairs}
                 movedGuestLookup={movedGuestLookup}
-                filterTier={filterTier}
-              />
-            ) : (
-              <Floorplan2D
-                tables={demoDataset.tables}
-                assignments={solution?.assignments || {}}
-                guestMap={guestMap}
-                selectedTableId={selectedTable.table_id}
                 onSelectTable={setSelectedTableId}
-                highlightedTableIds={highlightedTableIds}
-                changedTableIds={changedTableIds}
-                lateRsvpTableIds={lateRsvpTableIds}
-                activeKeepApartLine={activeKeepApartLine}
-                filterTier={filterTier}
               />
-            )}
-          </div>
-
-          <div className="lg:col-span-4">
-            <TableInspector
-              table={selectedTable}
-              seatedGuestIds={seatedAtSelected}
-              guestMap={guestMap}
-              guestToTable={guestToTable}
-              keepApartPairs={demoDataset.constraints.keep_apart_pairs}
-              movedGuestLookup={movedGuestLookup}
-              selectedKeepApartId={selectedKeepApartId}
-              onSelectKeepApart={setSelectedKeepApartId}
-              onSelectTable={setSelectedTableId}
-            />
-          </div>
-        </section>
+            </div>
+          </section>
+        )}
       </main>
-    </div>
-  );
-}
-
-function StatCard({ icon, label, value, sub, accent }) {
-  const valueClass =
-    accent === 'emerald'
-      ? 'text-[#1EA83C]'
-      : accent === 'rose'
-        ? 'text-[#F84464]'
-        : accent === 'violet'
-          ? 'text-violet-700'
-          : 'text-slate-900';
-
-  return (
-    <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-xs font-medium text-slate-500">{label}</span>
-        {icon}
-      </div>
-      <p className={`text-2xl font-bold tracking-tight ${valueClass}`}>{value}</p>
-      <p className="mt-1 text-[11px] text-slate-500">{sub}</p>
     </div>
   );
 }
