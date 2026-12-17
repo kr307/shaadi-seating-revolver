@@ -1,0 +1,18 @@
+# Dependencies & build artifacts
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# OS / Editor
+.DS_Store
+*.log
