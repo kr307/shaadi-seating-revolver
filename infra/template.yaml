@@ -1,0 +1,126 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Shaadi Seating Revolver - DynamoDB + 4 Python Lambdas + Standard Step Functions + HTTP API
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 256
+
+Resources:
+  ShaadiPlansTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: ShaadiPlans
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: planId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: planId
+          KeyType: HASH
+
+  ShaadiSolverLambda:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: ShaadiSolverLambda
+      CodeUri: ../solver/
+      Handler: shaadi_solver_lambda.lambda_handler
+
+  ShaadiSavePlanLambda:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: ShaadiSavePlanLambda
+      CodeUri: ../solver/
+      Handler: shaadi_save_plan_lambda.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiPlansTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ShaadiPlansTable
+
+  ShaadiSeatingStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: ShaadiSeatingStateMachine
+      Type: STANDARD
+      DefinitionUri: ./step_function.asl.json
+      DefinitionSubstitutions:
+        ShaadiSolverLambdaArn: !GetAtt ShaadiSolverLambda.Arn
+        ShaadiSavePlanLambdaArn: !GetAtt ShaadiSavePlanLambda.Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ShaadiSolverLambda
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ShaadiSavePlanLambda
+
+  ShaadiHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - content-type
+
+  ShaadiTriggerLambda:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: ShaadiTriggerLambda
+      CodeUri: ../solver/
+      Handler: shaadi_trigger_lambda.lambda_handler
+      Environment:
+        Variables:
+          STATE_MACHINE_ARN: !Ref ShaadiSeatingStateMachine
+      Policies:
+        - StepFunctionsExecutionPolicy:
+            StateMachineName: !GetAtt ShaadiSeatingStateMachine.Name
+        - Statement:
+            - Effect: Allow
+              Action:
+                - states:DescribeExecution
+              Resource: "*"
+      Events:
+        GeneratePlan:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /generate
+            Method: POST
+
+  ShaadiGetPlanLambda:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: ShaadiGetPlanLambda
+      CodeUri: ../solver/
+      Handler: shaadi_get_plan_lambda.lambda_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref ShaadiPlansTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ShaadiPlansTable
+      Events:
+        GetPlan:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiHttpApi
+            Path: /plan/{planId}
+            Method: GET
+
+Outputs:
+  ApiInvokeUrl:
+    Description: HTTP API Invoke URL for frontend VITE_API_BASE_URL
+    Value: !Sub "https://${ShaadiHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  StateMachineArn:
+    Description: Step Functions State Machine ARN
+    Value: !Ref ShaadiSeatingStateMachine
+  DynamoDbTable:
+    Description: DynamoDB Table Name
+    Value: !Ref ShaadiPlansTable
