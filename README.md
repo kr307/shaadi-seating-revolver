@@ -140,6 +140,5 @@ python scripts/generate_demo_400.py
 | Member | Focus Area |
 | --- | --- |
 | Kritika (`@kr307`) | Data contract (`contract.json`), 400-guest demo dataset (`demo_400.json`), documentation |
-| *[Teammate 2]* | Seating solver algorithm & AWS Lambda |
-| *[Teammate 3]* | AWS Step Functions orchestration & API |
-| *[Teammate 4]* | Frontend floorplan UI & AWS Amplify deployment |
+| *[Teammate 2]* | Seating solver algorithm, AWS Lambda & Step Functions orchestration |
+| *[Teammate 3]* | Frontend floorplan UI, API integration & AWS Amplify deployment |
