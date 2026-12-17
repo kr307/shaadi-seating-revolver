@@ -1,0 +1,386 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kr307/shaadi-seating-revolver/contract.json",
+  "title": "Shaadi Seating Revolver Dataset Contract",
+  "description": "Shared JSON Schema contract for wedding venue tables, 400-guest winter RSVP data, seating constraints, and simulated last-minute RSVP updates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event",
+    "tables",
+    "guests",
+    "constraints"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0",
+      "description": "Semantic version of this data contract."
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_id",
+        "title",
+        "season",
+        "venue_name",
+        "total_guests"
+      ],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "season": {
+          "type": "string",
+          "enum": ["winter"]
+        },
+        "venue_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "total_guests": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Must match the length of the guests array."
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "tables": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/table"
+      }
+    },
+    "guests": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/guest"
+      }
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "keep_together_groups",
+        "keep_apart_pairs",
+        "solver_weights"
+      ],
+      "properties": {
+        "keep_together_groups": {
+          "type": "array",
+          "description": "Families or small parties that should be seated at the same table.",
+          "items": {
+            "$ref": "#/$defs/keep_together_group"
+          }
+        },
+        "keep_apart_pairs": {
+          "type": "array",
+          "description": "Pairs of guests (e.g., feuding uncles) who must NOT be seated at the same table.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rule_id",
+              "guest_a",
+              "guest_b",
+              "reason",
+              "priority"
+            ],
+            "properties": {
+              "rule_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "guest_a": {
+                "type": "string",
+                "pattern": "^G[0-9]{3,4}$"
+              },
+              "guest_b": {
+                "type": "string",
+                "pattern": "^G[0-9]{3,4}$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "priority": {
+                "type": "string",
+                "enum": ["hard", "soft"]
+              }
+            }
+          }
+        },
+        "solver_weights": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "warm_preference_bonus",
+            "draught_violation_penalty",
+            "wheelchair_violation_penalty",
+            "keep_apart_violation_penalty",
+            "split_family_penalty",
+            "seat_churn_penalty"
+          ],
+          "properties": {
+            "warm_preference_bonus": {
+              "type": "number",
+              "minimum": 0
+            },
+            "draught_violation_penalty": {
+              "type": "number",
+              "minimum": 0
+            },
+            "wheelchair_violation_penalty": {
+              "type": "number",
+              "minimum": 0
+            },
+            "keep_apart_violation_penalty": {
+              "type": "number",
+              "minimum": 0
+            },
+            "split_family_penalty": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seat_churn_penalty": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Penalty per guest moved when re-solving after a last-minute RSVP."
+            }
+          }
+        }
+      }
+    },
+    "simulated_late_rsvp": {
+      "type": "object",
+      "description": "Optional test payload representing a family that RSVPs at the last minute after initial seating is computed.",
+      "additionalProperties": false,
+      "required": [
+        "family_id",
+        "family_name",
+        "arrived_note",
+        "guests",
+        "keep_together_group"
+      ],
+      "properties": {
+        "family_id": {
+          "type": "string",
+          "pattern": "^FAM_[A-Z0-9_]+$"
+        },
+        "family_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "arrived_note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "guests": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/guest"
+          }
+        },
+        "keep_together_group": {
+          "$ref": "#/$defs/keep_together_group"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table_id",
+        "label",
+        "zone",
+        "capacity",
+        "warmth_tier",
+        "warmth_score",
+        "wheelchair_accessible",
+        "max_wheelchairs",
+        "near_stage",
+        "x",
+        "y"
+      ],
+      "properties": {
+        "table_id": {
+          "type": "string",
+          "pattern": "^T[0-9]{2,3}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "zone": {
+          "type": "string",
+          "enum": [
+            "indoor_core",
+            "heater_patio",
+            "tent_center",
+            "entrance_draught",
+            "window_draught"
+          ]
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20
+        },
+        "warmth_tier": {
+          "type": "string",
+          "enum": ["warm", "moderate", "draughty"]
+        },
+        "warmth_score": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "wheelchair_accessible": {
+          "type": "boolean"
+        },
+        "max_wheelchairs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "near_stage": {
+          "type": "boolean"
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "2D floorplan X coordinate (0-1000) for UI rendering."
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "2D floorplan Y coordinate (0-1000) for UI rendering."
+        }
+      }
+    },
+    "guest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "guest_id",
+        "name",
+        "family_id",
+        "family_name",
+        "side",
+        "age_group",
+        "role",
+        "rsvp_status",
+        "requires_wheelchair",
+        "avoid_draught",
+        "prefers_warm_table",
+        "dietary"
+      ],
+      "properties": {
+        "guest_id": {
+          "type": "string",
+          "pattern": "^G[0-9]{3,4}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "family_id": {
+          "type": "string",
+          "pattern": "^FAM_[A-Z0-9_]+$"
+        },
+        "family_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "side": {
+          "type": "string",
+          "enum": ["bride", "groom", "mutual"]
+        },
+        "age_group": {
+          "type": "string",
+          "enum": ["elder", "adult", "young_adult", "child"]
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "grandparent",
+            "parent",
+            "vip",
+            "relative",
+            "friend",
+            "colleague"
+          ]
+        },
+        "rsvp_status": {
+          "type": "string",
+          "enum": ["confirmed", "late_rsvp"]
+        },
+        "requires_wheelchair": {
+          "type": "boolean"
+        },
+        "avoid_draught": {
+          "type": "boolean",
+          "description": "Hard constraint: guest must not be placed at a draughty table."
+        },
+        "prefers_warm_table": {
+          "type": "boolean",
+          "description": "Soft preference: guest prefers a warm table, creating contention."
+        },
+        "dietary": {
+          "type": "string",
+          "enum": ["veg", "jain", "vegan", "non_veg"]
+        }
+      }
+    },
+    "keep_together_group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "group_id",
+        "label",
+        "guest_ids",
+        "priority"
+      ],
+      "properties": {
+        "group_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "guest_ids": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^G[0-9]{3,4}$"
+          }
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["hard", "soft"]
+        }
+      }
+    }
+  }
+}
