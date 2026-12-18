@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import demoDataset from '../../demo_400.json';
 import { isLiveBackendConfigured, simulateLateRsvp, solveSeating } from './api';
 import Floorplan2D from './components/Floorplan2D';
+import LateRsvpModal from './components/LateRsvpModal';
 import RulesView from './components/RulesView';
 import TableDirectory from './components/TableDirectory';
 import TableInspector from './components/TableInspector';
 
 export default function App() {
   const [solution, setSolution] = useState(null);
-  const [lateApplied, setLateApplied] = useState(false);
+  const [addedGuests, setAddedGuests] = useState([]);
+  const [extraApartPairs, setExtraApartPairs] = useState([]);
+  const [presetApplied, setPresetApplied] = useState(false);
+  const [lastRsvpInfo, setLastRsvpInfo] = useState(null);
+  const [modalOpen, setModalOpen] = useState(false);
+
   const [activeTab, setActiveTab] = useState('tables'); // 'tables' | 'map' | 'rules'
   const [selectedTableId, setSelectedTableId] = useState('T01');
   const [filterTier, setFilterTier] = useState('all');
@@ -25,12 +31,66 @@ export default function App() {
     const map = new Map();
     for (const g of demoDataset.guests) map.set(g.guest_id, g);
     for (const g of demoDataset.simulated_late_rsvp?.guests || []) map.set(g.guest_id, g);
+    for (const g of addedGuests) map.set(g.guest_id, g);
     return map;
-  }, []);
+  }, [addedGuests]);
 
   const tableMap = useMemo(
     () => new Map(demoDataset.tables.map((t) => [t.table_id, t])),
     []
+  );
+
+  // Keep dataset synced with previously added custom families so chained late RSVPs stay consistent
+  const activeDataset = useMemo(() => {
+    const presetIds = new Set((demoDataset.simulated_late_rsvp?.guests || []).map((g) => g.guest_id));
+    const customOnly = addedGuests.filter((g) => !presetIds.has(g.guest_id));
+    if (customOnly.length === 0 && extraApartPairs.length === 0) {
+      return demoDataset;
+    }
+
+    const customGroupsMap = new Map();
+    for (const g of customOnly) {
+      if (!customGroupsMap.has(g.family_id)) {
+        customGroupsMap.set(g.family_id, {
+          group_id: `KTG_${g.family_id}`,
+          label: `${g.family_name} (Late RSVP)`,
+          guest_ids: [],
+          priority: 'hard',
+        });
+      }
+      customGroupsMap.get(g.family_id).guest_ids.push(g.guest_id);
+    }
+
+    return {
+      ...demoDataset,
+      guests: [...demoDataset.guests, ...customOnly],
+      constraints: {
+        ...demoDataset.constraints,
+        keep_together_groups: [
+          ...demoDataset.constraints.keep_together_groups,
+          ...customGroupsMap.values(),
+        ],
+        keep_apart_pairs: [
+          ...demoDataset.constraints.keep_apart_pairs,
+          ...extraApartPairs,
+        ],
+      },
+    };
+  }, [addedGuests, extraApartPairs]);
+
+  const existingFamilies = useMemo(() => {
+    const famMap = new Map();
+    for (const g of activeDataset.guests) {
+      if (!famMap.has(g.family_id)) {
+        famMap.set(g.family_id, { family_id: g.family_id, family_name: g.family_name });
+      }
+    }
+    return [...famMap.values()];
+  }, [activeDataset]);
+
+  const allKeepApartPairs = useMemo(
+    () => [...demoDataset.constraints.keep_apart_pairs, ...extraApartPairs],
+    [extraApartPairs]
   );
 
   const guestToTable = useMemo(() => {
@@ -61,13 +121,16 @@ export default function App() {
 
   const lateRsvpTableIds = useMemo(() => {
     const set = new Set();
-    if (!lateApplied) return set;
-    for (const g of demoDataset.simulated_late_rsvp?.guests || []) {
-      const tid = guestToTable.get(g.guest_id);
-      if (tid) set.add(tid);
+    if (!solution?.assignments) return set;
+    for (const [tid, gids] of Object.entries(solution.assignments)) {
+      for (const gid of gids) {
+        if (guestMap.get(gid)?.rsvp_status === 'late_rsvp') {
+          set.add(tid);
+        }
+      }
     }
     return set;
-  }, [lateApplied, guestToTable]);
+  }, [solution, guestMap]);
 
   const highlightedTableIds = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -105,7 +168,11 @@ export default function App() {
     try {
       const res = await solveSeating(demoDataset);
       setSolution(res);
-      setLateApplied(false);
+      setAddedGuests([]);
+      setExtraApartPairs([]);
+      setPresetApplied(false);
+      setLastRsvpInfo(null);
+      if (filterTier === 'changed') setFilterTier('all');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to solve seating');
     } finally {
@@ -113,18 +180,93 @@ export default function App() {
     }
   }
 
-  async function handleSimulateLateRsvp() {
+  function applyLateRsvpResult(res, customFamily = null) {
+    const newGuests = res.added_guests?.length
+      ? res.added_guests
+      : customFamily
+        ? []
+        : demoDataset.simulated_late_rsvp?.guests || [];
+
+    if (newGuests.length > 0) {
+      setAddedGuests((prev) => {
+        const merged = new Map(prev.map((g) => [g.guest_id, g]));
+        for (const g of newGuests) merged.set(g.guest_id, g);
+        return [...merged.values()];
+      });
+    }
+
+    if (customFamily?.avoid_family_ids?.length && newGuests.length > 0) {
+      const avoidSet = new Set(customFamily.avoid_family_ids);
+      const avoidedGuests = activeDataset.guests.filter((g) => avoidSet.has(g.family_id));
+      let idx = allKeepApartPairs.length + 1;
+      const newPairs = [];
+      for (const ng of newGuests) {
+        for (const ag of avoidedGuests) {
+          newPairs.push({
+            rule_id: `KAP_LATE_${String(idx).padStart(3, '0')}`,
+            guest_a: ng.guest_id,
+            guest_b: ag.guest_id,
+            reason: `Late RSVP conflict: keep ${customFamily.family_name} apart from ${ag.family_name}.`,
+            priority: 'hard',
+          });
+          idx += 1;
+        }
+      }
+      if (newPairs.length > 0) {
+        setExtraApartPairs((prev) => [...prev, ...newPairs]);
+      }
+    }
+
+    setSolution(res);
+
+    const targetIds = new Set(newGuests.map((g) => g.guest_id));
+    const hostedTables = Object.entries(res.assignments || {})
+      .filter(([, gids]) => gids.some((id) => targetIds.has(id)))
+      .map(([tid]) => tid);
+
+    if (hostedTables.length > 0) {
+      setSelectedTableId(hostedTables[0]);
+    }
+
+    const familyLabel =
+      customFamily?.family_name ||
+      newGuests[0]?.family_name ||
+      'Chawla Family (Last-Minute RSVP)';
+
+    setLastRsvpInfo({
+      familyName: familyLabel,
+      count: newGuests.length,
+      tables: hostedTables,
+      churnSummary: res.churn_summary || null,
+    });
+  }
+
+  async function handleSimulatePresetLateRsvp() {
+    if (!solution?.assignments || presetApplied) return;
+    setLoading(true);
+    setError('');
+    try {
+      const res = await simulateLateRsvp(activeDataset, solution.assignments, null);
+      applyLateRsvpResult(res, null);
+      setPresetApplied(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to simulate late RSVP');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleCustomLateRsvpSubmit(newFamily) {
     if (!solution?.assignments) return;
     setLoading(true);
     setError('');
     try {
-      const res = await simulateLateRsvp(demoDataset, solution.assignments);
-      setSolution(res);
-      setLateApplied(true);
-      const lateTid = Object.entries(res.assignments).find(([, gids]) => gids.includes('G401'))?.[0];
-      if (lateTid) setSelectedTableId(lateTid);
+      const res = await simulateLateRsvp(activeDataset, solution.assignments, newFamily);
+      applyLateRsvpResult(res, newFamily);
+      setModalOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to simulate late RSVP');
+      setError(err instanceof Error ? err.message : 'Failed to add custom late family');
+      setModalOpen(false);
     } finally {
       setLoading(false);
     }
@@ -134,7 +276,29 @@ export default function App() {
     () => demoDataset.tables.reduce((sum, t) => sum + t.capacity, 0),
     []
   );
+  const totalWheelchairSlots = useMemo(
+    () =>
+      demoDataset.tables
+        .filter((t) => t.wheelchair_accessible)
+        .reduce((sum, t) => sum + (t.max_wheelchairs || 0), 0),
+    []
+  );
 
+  const seatedCount = useMemo(
+    () => Object.values(solution?.assignments || {}).reduce((sum, gids) => sum + gids.length, 0),
+    [solution]
+  );
+  const usedWheelchairSlots = useMemo(() => {
+    let count = 0;
+    for (const gids of Object.values(solution?.assignments || {})) {
+      for (const gid of gids) {
+        if (guestMap.get(gid)?.requires_wheelchair) count += 1;
+      }
+    }
+    return count;
+  }, [solution, guestMap]);
+
+  const hasLateChanges = addedGuests.length > 0 || presetApplied;
   const selectedTable = tableMap.get(selectedTableId) || demoDataset.tables[0];
   const seatedAtSelected = solution?.assignments?.[selectedTable.table_id] || [];
   const metrics = solution?.metrics;
@@ -151,7 +315,7 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {lateApplied && (
+            {hasLateChanges && (
               <button
                 type="button"
                 onClick={handleInitialSolve}
@@ -164,11 +328,21 @@ export default function App() {
 
             <button
               type="button"
-              onClick={handleSimulateLateRsvp}
-              disabled={loading || lateApplied}
+              onClick={() => setModalOpen(true)}
+              disabled={loading || !solution?.assignments}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-400 bg-[#37475A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#485769] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Custom Family
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSimulatePresetLateRsvp}
+              disabled={loading || presetApplied}
               className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {lateApplied ? 'Chawla family seated' : 'Simulate Late RSVP (+6 Chawla)'}
+              {presetApplied ? 'Chawla family seated' : 'Simulate Late RSVP (+6 Chawla)'}
             </button>
           </div>
         </div>
@@ -224,7 +398,7 @@ export default function App() {
                 {metrics?.hard_violations ?? 0}
               </strong>
             </span>
-            {lateApplied && (
+            {hasLateChanges && (
               <span>
                 Guests moved:{' '}
                 <strong className="text-[#007185]">{metrics?.guests_moved_from_previous ?? 0}</strong>
@@ -253,22 +427,45 @@ export default function App() {
         )}
 
         {/* Late RSVP Plain-English Change Notice */}
-        {lateApplied && (
+        {lastRsvpInfo && (
           <section className="rounded-lg border border-[#C45500]/40 bg-[#FFF8F3] px-4 py-3 text-xs text-[#0F1111]">
             <p>
-              <strong>Late RSVP updated:</strong> Seated all 6 members of the Chawla family together at{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  const tid = [...lateRsvpTableIds][0];
-                  if (tid) setSelectedTableId(tid);
-                }}
-                className="font-semibold text-[#007185] hover:underline"
-              >
-                {[...lateRsvpTableIds].join(', ')}
-              </button>
-              . Moved <strong>{metrics?.guests_moved_from_previous ?? 0}</strong> existing guests (
-              {(metrics?.moved_guests || []).map((m) => `${m.name}: ${m.from_table} → ${m.to_table}`).join(', ')}).
+              <strong>Late RSVP updated:</strong> Seated {lastRsvpInfo.count} guest
+              {lastRsvpInfo.count === 1 ? '' : 's'} from{' '}
+              <strong>{lastRsvpInfo.familyName}</strong> at{' '}
+              {lastRsvpInfo.tables.map((tid, i) => (
+                <span key={tid}>
+                  {i > 0 && ', '}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTableId(tid)}
+                    className="font-semibold text-[#007185] hover:underline"
+                  >
+                    {tid}
+                  </button>
+                </span>
+              ))}
+              .{' '}
+              {lastRsvpInfo.churnSummary && (
+                <>
+                  Kept <strong>{lastRsvpInfo.churnSummary.existing_guests_unchanged}</strong> existing
+                  guests unchanged; moved{' '}
+                </>
+              )}
+              {!lastRsvpInfo.churnSummary && 'Moved '}
+              <strong>{metrics?.guests_moved_from_previous ?? 0}</strong> existing guest
+              {(metrics?.guests_moved_from_previous ?? 0) === 1 ? '' : 's'}
+              {(metrics?.moved_guests || []).length > 0 && (
+                <>
+                  {' '}
+                  (
+                  {(metrics?.moved_guests || [])
+                    .map((m) => `${m.name}: ${m.from_table} → ${m.to_table}`)
+                    .join(', ')}
+                  )
+                </>
+              )}
+              .
             </p>
           </section>
         )}
@@ -282,7 +479,7 @@ export default function App() {
               { id: 'moderate', label: 'Moderate (17)' },
               { id: 'draughty', label: 'Breeze (10)' },
               { id: 'wheelchair', label: 'Wheelchair accessible (14)' },
-              ...(lateApplied ? [{ id: 'changed', label: 'Changed by late RSVP' }] : []),
+              ...(hasLateChanges ? [{ id: 'changed', label: 'Changed by late RSVP' }] : []),
             ].map((chip) => (
               <button
                 key={chip.id}
@@ -303,7 +500,7 @@ export default function App() {
         {activeTab === 'rules' ? (
           <RulesView
             metrics={metrics}
-            keepApartPairs={demoDataset.constraints.keep_apart_pairs}
+            keepApartPairs={allKeepApartPairs}
             guestMap={guestMap}
             guestToTable={guestToTable}
             onJumpToTable={(tid) => {
@@ -347,7 +544,7 @@ export default function App() {
                 seatedGuestIds={seatedAtSelected}
                 guestMap={guestMap}
                 guestToTable={guestToTable}
-                keepApartPairs={demoDataset.constraints.keep_apart_pairs}
+                keepApartPairs={allKeepApartPairs}
                 movedGuestLookup={movedGuestLookup}
                 onSelectTable={setSelectedTableId}
               />
@@ -355,6 +552,18 @@ export default function App() {
           </section>
         )}
       </main>
+
+      <LateRsvpModal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onSubmit={handleCustomLateRsvpSubmit}
+        loading={loading}
+        families={existingFamilies}
+        remainingSeats={Math.max(0, totalSeats - seatedCount)}
+        totalCapacity={totalSeats}
+        remainingWheelchairSlots={Math.max(0, totalWheelchairSlots - usedWheelchairSlots)}
+        totalWheelchairSlots={totalWheelchairSlots}
+      />
     </div>
   );
 }

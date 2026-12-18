@@ -97,7 +97,7 @@ export default function TableInspector({
 
                 {isLate && (
                   <p className="mt-1 text-[11px] font-semibold text-[#C45500]">
-                    Late RSVP arrival (Chawla family)
+                    Late RSVP arrival
                   </p>
                 )}
 

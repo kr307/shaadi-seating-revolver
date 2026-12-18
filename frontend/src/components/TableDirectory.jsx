@@ -144,7 +144,7 @@ export default function TableDirectory({
                         </div>
 
                         {isLateHost ? (
-                          <span className="font-semibold text-[#C45500]">Chawla</span>
+                          <span className="font-semibold text-[#C45500]">Late RSVP</span>
                         ) : isChanged ? (
                           <span className="font-semibold text-[#007185]">Moved</span>
                         ) : free > 0 ? (
