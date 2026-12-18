@@ -12,6 +12,19 @@ export function isLiveBackendConfigured() {
   return Boolean(API_BASE_URL);
 }
 
+async function parseErrorResponse(response) {
+  const rawText = await response.text();
+  try {
+    const parsed = JSON.parse(rawText);
+    if (parsed?.error) {
+      return parsed.error;
+    }
+  } catch {
+    // Fall back to raw response text when non-JSON
+  }
+  return `API Gateway error (${response.status}): ${rawText}`;
+}
+
 async function callGenerateEndpoint(bodyPayload) {
   const response = await fetch(`${API_BASE_URL}/generate`, {
     method: 'POST',
@@ -25,7 +38,7 @@ async function callGenerateEndpoint(bodyPayload) {
   }
 
   if (!response.ok) {
-    throw new Error(`API Gateway error (${response.status}): ${await response.text()}`);
+    throw new Error(await parseErrorResponse(response));
   }
 
   const payload = await response.json();
@@ -38,7 +51,7 @@ export async function getSavedPlan(planId) {
   }
   const response = await fetch(`${API_BASE_URL}/plan/${encodeURIComponent(planId)}`);
   if (!response.ok) {
-    throw new Error(`Failed to fetch plan (${response.status}): ${await response.text()}`);
+    throw new Error(await parseErrorResponse(response));
   }
   const payload = await response.json();
   return { ...payload, source: 'aws-dynamodb' };
@@ -70,15 +83,19 @@ export async function solveSeating(dataset) {
 }
 
 /**
- * Trigger minimal-churn re-solving on late RSVP via POST /generate.
+ * Trigger minimal-churn re-solving on late RSVP (preset Chawla or custom new_family) via POST /generate.
  */
-export async function simulateLateRsvp(dataset, previousAssignments = null) {
+export async function simulateLateRsvp(dataset, previousAssignments = null, newFamily = null) {
   if (isLiveBackendConfigured()) {
-    return callGenerateEndpoint({
+    const payload = {
       action: 'late_rsvp',
       dataset,
       previous_assignments: previousAssignments,
-    });
+    };
+    if (newFamily) {
+      payload.new_family = newFamily;
+    }
+    return callGenerateEndpoint(payload);
   }
-  return solveLateRsvpLocal(dataset, previousAssignments);
+  return solveLateRsvpLocal(dataset, previousAssignments, newFamily);
 }

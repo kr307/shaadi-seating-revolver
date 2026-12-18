@@ -1,7 +1,8 @@
 /**
  * Client-side constraint-aware seating solver & minimal-churn late-RSVP re-solver.
- * Mirrors the AWS Lambda / Step Functions solver contract so the UI works end-to-end
- * locally and in mock mode, while returning exact audit & churn metrics.
+ * Mirrors the AWS Lambda / Step Functions solver contract (including custom new_family,
+ * churn_summary, added_guests, and capacity validation) so the UI works end-to-end
+ * locally and in live AWS mode.
  */
 
 function buildGuestMap(guests) {
@@ -74,13 +75,11 @@ function scoreUnitPlacement(unitGuests, table, weights) {
 
   if (table.warmth_tier === 'warm') {
     score += warmPrefs * (weights.warm_preference_bonus || 10) * 3;
-    // Save warm seats for groups that actually have warm preferences or draught rules
     if (warmPrefs === 0) score -= 25;
   } else if (table.warmth_tier === 'moderate') {
     score += warmPrefs * 2;
     if (warmPrefs === 0) score += 12;
   } else {
-    // Draughty table: prefer guests with zero warm preference
     score -= warmPrefs * 30;
     if (warmPrefs === 0) score += 20;
   }
@@ -119,7 +118,6 @@ function buildAtomicUnits(guests, keepTogetherGroups) {
     }
   }
 
-  // Place hardest-constrained & highest warm-density units first
   units.sort((a, b) => {
     const rank = (u) => {
       const wc = u.guests.filter((g) => g.requires_wheelchair).length;
@@ -134,14 +132,169 @@ function buildAtomicUnits(guests, keepTogetherGroups) {
   return units;
 }
 
-export function auditSolution(dataset, assignments, previousAssignments = null) {
-  const allGuests = [
+function nextGuestNumber(dataset, previousAssignments = null) {
+  let maxNum = 400;
+  const allIds = dataset.guests.map((g) => g.guest_id);
+  for (const pg of dataset.simulated_late_rsvp?.guests || []) {
+    allIds.push(pg.guest_id);
+  }
+  if (previousAssignments) {
+    for (const gids of Object.values(previousAssignments)) {
+      allIds.push(...gids);
+    }
+  }
+  for (const gid of allIds) {
+    if (typeof gid === 'string' && /^G\d+$/.test(gid)) {
+      maxNum = Math.max(maxNum, Number.parseInt(gid.slice(1), 10));
+    }
+  }
+  return maxNum + 1;
+}
+
+function buildCustomLateRsvp(dataset, newFamily, previousAssignments = null) {
+  const familyName = String(newFamily.family_name || 'Late RSVP Family').trim();
+  const sideRaw = String(newFamily.side || 'bride').trim().toLowerCase();
+  const side = sideRaw === 'groom' ? 'groom' : 'bride';
+
+  const guestCount = Math.max(1, Number.parseInt(newFamily.guest_count ?? 1, 10));
+  const elderCount = Math.max(0, Math.min(Number.parseInt(newFamily.elder_count ?? 0, 10), guestCount));
+  const wheelchairCount = Math.max(0, Math.min(Number.parseInt(newFamily.wheelchair_count ?? 0, 10), guestCount));
+  const prefersWarm = Boolean(newFamily.prefers_warm_table);
+  const avoidFamilyIds = new Set(
+    (newFamily.avoid_family_ids || []).map((fid) => String(fid).trim()).filter(Boolean)
+  );
+
+  const startNum = nextGuestNumber(dataset, previousAssignments);
+  const familyId = `FAM_LATE_${startNum}`;
+
+  const lateGuests = [];
+  for (let i = 0; i < guestCount; i += 1) {
+    const num = startNum + i;
+    const gid = `G${String(num).padStart(3, '0')}`;
+    const isElder = i < elderCount;
+    const needsWc = i < wheelchairCount;
+    const ageGroup = isElder ? 'elder' : 'adult';
+    const role = isElder ? 'grandparent' : 'relative';
+    const avoidDraught = isElder || needsWc || prefersWarm;
+    const memberTag = isElder ? `Elder ${i + 1}` : `Member ${i + 1}`;
+
+    lateGuests.push({
+      guest_id: gid,
+      name: `${familyName} (${memberTag})`,
+      family_id: familyId,
+      family_name: familyName,
+      side,
+      age_group: ageGroup,
+      role,
+      rsvp_status: 'late_rsvp',
+      requires_wheelchair: needsWc,
+      avoid_draught: avoidDraught,
+      prefers_warm_table: prefersWarm || isElder,
+      dietary: 'veg',
+    });
+  }
+
+  const keepTogetherGroup = {
+    group_id: `KTG_${familyId}`,
+    label: `${familyName} (Late RSVP)`,
+    guest_ids: lateGuests.map((g) => g.guest_id),
+    priority: 'hard',
+  };
+
+  const extraApartPairs = [];
+  if (avoidFamilyIds.size > 0) {
+    let ruleIdx = (dataset.constraints?.keep_apart_pairs?.length || 0) + 1;
+    const avoidedGuests = dataset.guests.filter((g) => avoidFamilyIds.has(g.family_id));
+    for (const ng of lateGuests) {
+      for (const ag of avoidedGuests) {
+        extraApartPairs.push({
+          rule_id: `KAP_LATE_${String(ruleIdx).padStart(3, '0')}`,
+          guest_a: ng.guest_id,
+          guest_b: ag.guest_id,
+          reason: `Late RSVP conflict: keep ${familyName} apart from ${ag.family_name || ag.family_id}.`,
+          priority: 'hard',
+        });
+        ruleIdx += 1;
+      }
+    }
+  }
+
+  return { lateGuests, keepTogetherGroup, extraApartPairs };
+}
+
+function buildChurnSummary(baseAssignments, finalAssignments, lateIds, movedGuests) {
+  const prevMap = new Map();
+  for (const [tid, gids] of Object.entries(baseAssignments)) {
+    for (const gid of gids) prevMap.set(gid, tid);
+  }
+  const newMap = new Map();
+  for (const [tid, gids] of Object.entries(finalAssignments)) {
+    for (const gid of gids) newMap.set(gid, tid);
+  }
+
+  const newGuestsSeated = lateIds.filter((gid) => newMap.has(gid)).length;
+  let existingGuestsUnchanged = 0;
+  for (const [gid, oldTid] of prevMap.entries()) {
+    if (newMap.get(gid) === oldTid) existingGuestsUnchanged += 1;
+  }
+
+  return {
+    new_guests_seated: newGuestsSeated,
+    existing_guests_unchanged: existingGuestsUnchanged,
+    existing_guests_moved: movedGuests.length,
+    moved_details: movedGuests,
+  };
+}
+
+function validateCapacityLocal(dataset, previousAssignments, lateGuests) {
+  const totalCapacity = dataset.tables.reduce((sum, t) => sum + t.capacity, 0);
+  const totalWcSlots = dataset.tables
+    .filter((t) => t.wheelchair_accessible)
+    .reduce((sum, t) => sum + (t.max_wheelchairs || 0), 0);
+
+  const guestLookup = buildGuestMap([
     ...dataset.guests,
-    ...(assignments && Object.values(assignments).flat().some((id) => id === 'G401') && dataset.simulated_late_rsvp
-      ? dataset.simulated_late_rsvp.guests
-      : []),
-  ];
-  const guestMap = buildGuestMap(allGuests);
+    ...(dataset.simulated_late_rsvp?.guests || []),
+  ]);
+
+  const seatedIds = previousAssignments
+    ? new Set(Object.values(previousAssignments).flat())
+    : new Set(dataset.guests.map((g) => g.guest_id));
+
+  const currentCount = seatedIds.size;
+  const incomingCount = lateGuests.length;
+  const remainingSeats = Math.max(0, totalCapacity - currentCount);
+
+  if (currentCount + incomingCount > totalCapacity) {
+    throw new Error(
+      `Not enough venue capacity: requested ${incomingCount} additional seat(s), but only ${remainingSeats} of ${totalCapacity} total seats remain.`
+    );
+  }
+
+  let currentWc = 0;
+  for (const gid of seatedIds) {
+    if (guestLookup.get(gid)?.requires_wheelchair) currentWc += 1;
+  }
+  const incomingWc = lateGuests.filter((g) => g.requires_wheelchair).length;
+  const remainingWc = Math.max(0, totalWcSlots - currentWc);
+
+  if (incomingWc > 0 && currentWc + incomingWc > totalWcSlots) {
+    throw new Error(
+      `Not enough wheelchair-accessible slots: requested ${incomingWc} additional wheelchair seat(s), but only ${remainingWc} of ${totalWcSlots} total slots remain.`
+    );
+  }
+}
+
+export function auditSolution(dataset, assignments, previousAssignments = null, extraGuests = []) {
+  const seatedSet = new Set(Object.values(assignments || {}).flat());
+  const combinedGuests = new Map();
+  for (const g of dataset.guests) combinedGuests.set(g.guest_id, g);
+  for (const pg of dataset.simulated_late_rsvp?.guests || []) {
+    if (seatedSet.has(pg.guest_id)) combinedGuests.set(pg.guest_id, pg);
+  }
+  for (const eg of extraGuests) combinedGuests.set(eg.guest_id, eg);
+
+  const guestMap = combinedGuests;
   const tableMap = new Map(dataset.tables.map((t) => [t.table_id, t]));
   const guestToTable = new Map();
 
@@ -190,9 +343,17 @@ export function auditSolution(dataset, assignments, previousAssignments = null) 
     }
   }
 
-  const allGroups = [...dataset.constraints.keep_together_groups];
-  if (guestToTable.has('G401') && dataset.simulated_late_rsvp?.keep_together_group) {
-    allGroups.push(dataset.simulated_late_rsvp.keep_together_group);
+  const seenGroupIds = new Set();
+  const allGroups = [];
+  for (const grp of dataset.constraints.keep_together_groups) {
+    if (!seenGroupIds.has(grp.group_id)) {
+      seenGroupIds.add(grp.group_id);
+      allGroups.push(grp);
+    }
+  }
+  const lateGrp = dataset.simulated_late_rsvp?.keep_together_group;
+  if (lateGrp && !seenGroupIds.has(lateGrp.group_id) && lateGrp.guest_ids.some((id) => guestToTable.has(id))) {
+    allGroups.push(lateGrp);
   }
   for (const grp of allGroups) {
     const tablesUsed = new Set(grp.guest_ids.map((id) => guestToTable.get(id)).filter(Boolean));
@@ -260,7 +421,6 @@ export function solveInitialLocal(dataset) {
     if (bestTable) {
       for (const g of unit.guests) assignments[bestTable.table_id].push(g.guest_id);
     } else {
-      // Fallback: place individuals respecting hard constraints if a large group couldn't fit together
       for (const g of unit.guests) {
         const candidate = dataset.tables.find((table) =>
           canPlaceUnitAtTable([g], table, assignments[table.table_id], guestMap, apartLookup)
@@ -280,59 +440,94 @@ export function solveInitialLocal(dataset) {
   };
 }
 
-export function solveLateRsvpLocal(dataset, previousAssignments) {
+export function solveLateRsvpLocal(dataset, previousAssignments, newFamily = null) {
+  const workingDataset = structuredClone(dataset);
   const baseAssignments = previousAssignments
     ? structuredClone(previousAssignments)
-    : solveInitialLocal(dataset).assignments;
+    : solveInitialLocal(workingDataset).assignments;
 
-  const late = dataset.simulated_late_rsvp;
-  if (!late) {
-    const metrics = auditSolution(dataset, baseAssignments, baseAssignments);
+  // Backfill preset late guests if already seated before a subsequent custom family
+  const existingIds = new Set(workingDataset.guests.map((g) => g.guest_id));
+  const seatedIds = new Set(Object.values(baseAssignments).flat());
+  const presetLate = workingDataset.simulated_late_rsvp;
+  if (presetLate) {
+    for (const pg of presetLate.guests || []) {
+      if (seatedIds.has(pg.guest_id) && !existingIds.has(pg.guest_id)) {
+        workingDataset.guests.push(pg);
+        existingIds.add(pg.guest_id);
+      }
+    }
+  }
+
+  let lateGuests = [];
+  if (newFamily) {
+    const built = buildCustomLateRsvp(workingDataset, newFamily, baseAssignments);
+    lateGuests = built.lateGuests;
+    workingDataset.constraints.keep_together_groups.push(built.keepTogetherGroup);
+    workingDataset.constraints.keep_apart_pairs.push(...built.extraApartPairs);
+  } else if (presetLate) {
+    lateGuests = (presetLate.guests || []).filter((g) => !seatedIds.has(g.guest_id));
+    if (presetLate.keep_together_group) {
+      workingDataset.constraints.keep_together_groups.push(presetLate.keep_together_group);
+    }
+  }
+
+  validateCapacityLocal(workingDataset, baseAssignments, lateGuests);
+
+  if (lateGuests.length === 0) {
+    const metrics = auditSolution(workingDataset, baseAssignments, baseAssignments);
     return {
-      event_id: dataset.event.event_id,
-      status: 'FEASIBLE',
+      event_id: workingDataset.event.event_id,
+      status: metrics.hard_violations === 0 ? 'FEASIBLE' : 'CONFLICT',
       source: 'local-solver',
       metrics,
+      churn_summary: buildChurnSummary(baseAssignments, baseAssignments, [], metrics.moved_guests),
+      added_guests: [],
       assignments: baseAssignments,
     };
   }
 
-  const allGuests = [...dataset.guests, ...late.guests];
+  const allGuests = [...workingDataset.guests, ...lateGuests];
   const guestMap = buildGuestMap(allGuests);
-  const apartLookup = buildKeepApartLookup(dataset.constraints.keep_apart_pairs);
-  const lateGuests = late.guests;
+  const apartLookup = buildKeepApartLookup(workingDataset.constraints.keep_apart_pairs);
+  const lateIds = lateGuests.map((g) => g.guest_id);
   const lateSize = lateGuests.length;
   const lateWc = lateGuests.filter((g) => g.requires_wheelchair).length;
   const lateAvoidDraught = lateGuests.some((g) => g.avoid_draught);
+  const lateConflictTargets = new Set(
+    lateIds.flatMap((gid) => (apartLookup.get(gid) || []).map((c) => c.otherId))
+  );
 
-  // 1. Check if any table can fit the entire late family directly with 0 churn!
-  const directCandidates = dataset.tables
+  // Pass 1: Direct placement (0 existing guests moved)
+  const directCandidates = workingDataset.tables
     .filter((t) => canPlaceUnitAtTable(lateGuests, t, baseAssignments[t.table_id], guestMap, apartLookup))
     .sort((a, b) => b.warmth_score - a.warmth_score);
 
   if (directCandidates.length > 0) {
     const target = directCandidates[0];
-    baseAssignments[target.table_id].push(...lateGuests.map((g) => g.guest_id));
-    const metrics = auditSolution(dataset, baseAssignments, previousAssignments);
+    const finalAssignments = structuredClone(baseAssignments);
+    finalAssignments[target.table_id].push(...lateIds);
+    const metrics = auditSolution(workingDataset, finalAssignments, baseAssignments, lateGuests);
     return {
-      event_id: dataset.event.event_id,
+      event_id: workingDataset.event.event_id,
       status: metrics.hard_violations === 0 ? 'FEASIBLE' : 'CONFLICT',
       source: 'local-solver',
       metrics,
-      assignments: baseAssignments,
+      churn_summary: buildChurnSummary(baseAssignments, finalAssignments, lateIds, metrics.moved_guests),
+      added_guests: lateGuests,
+      assignments: finalAssignments,
     };
   }
 
-  // 2. Otherwise, pick the best target table that satisfies hard constraints for Chawla family
-  // and relocate the minimum number of non-elder/flexible guests (ideally a small soft group or individuals)
+  // Pass 2: Minimal-churn single-table eviction
   const guestGroupMap = new Map();
-  for (const grp of dataset.constraints.keep_together_groups) {
+  for (const grp of workingDataset.constraints.keep_together_groups) {
     for (const gid of grp.guest_ids) guestGroupMap.set(gid, grp);
   }
 
   let bestPlan = null;
 
-  for (const targetTable of dataset.tables) {
+  for (const targetTable of workingDataset.tables) {
     if (lateAvoidDraught && targetTable.warmth_tier === 'draughty') continue;
     if (lateWc > 0 && (!targetTable.wheelchair_accessible || lateWc > targetTable.max_wheelchairs)) continue;
     if (lateSize > targetTable.capacity) continue;
@@ -341,11 +536,6 @@ export function solveLateRsvpLocal(dataset, previousAssignments) {
     const freeNow = targetTable.capacity - currentIds.length;
     const needToFree = Math.max(0, lateSize - freeNow);
 
-    // Check wheelchair slot headroom after freeing
-    const currentWc = currentIds.filter((id) => guestMap.get(id)?.requires_wheelchair).length;
-    const allowedWc = targetTable.wheelchair_accessible ? targetTable.max_wheelchairs : 0;
-
-    // Group current residents by their keep_together_group (or solo) so we don't split hard families
     const residentUnits = [];
     const seenGrp = new Set();
     for (const gid of currentIds) {
@@ -356,21 +546,21 @@ export function solveLateRsvpLocal(dataset, previousAssignments) {
           const members = grp.guest_ids.filter((id) => currentIds.includes(id));
           residentUnits.push({
             ids: members,
-            priority: grp.priority,
             wc: members.filter((id) => guestMap.get(id)?.requires_wheelchair).length,
+            conflictsWithLate: members.some((id) => lateConflictTargets.has(id)),
           });
         }
       } else {
         residentUnits.push({
           ids: [gid],
-          priority: 'soft',
           wc: guestMap.get(gid)?.requires_wheelchair ? 1 : 0,
+          conflictsWithLate: lateConflictTargets.has(gid),
         });
       }
     }
 
-    // Prefer moving a single smallest unit that already covers needToFree, else smallest units
     residentUnits.sort((a, b) => {
+      if (a.conflictsWithLate !== b.conflictsWithLate) return a.conflictsWithLate ? -1 : 1;
       if (a.wc !== b.wc) return a.wc - b.wc;
       const aCovers = a.ids.length >= needToFree ? 0 : 1;
       const bCovers = b.ids.length >= needToFree ? 0 : 1;
@@ -378,56 +568,57 @@ export function solveLateRsvpLocal(dataset, previousAssignments) {
       return a.ids.length - b.ids.length;
     });
 
-    const candidateAssignments = structuredClone(baseAssignments);
-    let freedSeats = freeNow;
-    let remainingWc = currentWc;
-    const movedIds = [];
-    let possible = true;
+    const candidate = structuredClone(baseAssignments);
+    let movedCount = 0;
 
     for (const unit of residentUnits) {
-      const wcOk = remainingWc + lateWc <= allowedWc;
-      if (freedSeats >= lateSize && wcOk) break;
-      if (unit.wc === 0 && wcOk && freedSeats >= lateSize) break;
-
+      if (canPlaceUnitAtTable(lateGuests, targetTable, candidate[targetTable.table_id], guestMap, apartLookup)) {
+        break;
+      }
       const unitGuests = unit.ids.map((id) => guestMap.get(id)).filter(Boolean);
-      const destTable = dataset.tables
+      const destTable = workingDataset.tables
         .filter((t) => t.table_id !== targetTable.table_id)
-        .filter((t) => canPlaceUnitAtTable(unitGuests, t, candidateAssignments[t.table_id], guestMap, apartLookup))
+        .filter((t) => canPlaceUnitAtTable(unitGuests, t, candidate[t.table_id], guestMap, apartLookup))
         .sort((a, b) => b.warmth_score - a.warmth_score)[0];
 
       if (destTable) {
-        candidateAssignments[targetTable.table_id] = candidateAssignments[targetTable.table_id].filter(
-          (id) => !unit.ids.includes(id)
-        );
-        candidateAssignments[destTable.table_id].push(...unit.ids);
-        freedSeats += unit.ids.length;
-        remainingWc -= unit.wc;
-        movedIds.push(...unit.ids);
+        candidate[targetTable.table_id] = candidate[targetTable.table_id].filter((id) => !unit.ids.includes(id));
+        candidate[destTable.table_id].push(...unit.ids);
+        movedCount += unit.ids.length;
       }
     }
 
-    if (freedSeats < lateSize || remainingWc + lateWc > allowedWc) {
-      possible = false;
-    }
-
-    if (possible) {
-      candidateAssignments[targetTable.table_id].push(...lateGuests.map((g) => g.guest_id));
-      const score = -movedIds.length * 100 + targetTable.warmth_score * 5 + (targetTable.near_stage ? 10 : 0);
+    if (canPlaceUnitAtTable(lateGuests, targetTable, candidate[targetTable.table_id], guestMap, apartLookup)) {
+      candidate[targetTable.table_id].push(...lateIds);
+      const score = -movedCount * 100 + targetTable.warmth_score * 5 + (targetTable.near_stage ? 10 : 0);
       if (!bestPlan || score > bestPlan.score) {
-        bestPlan = { score, assignments: candidateAssignments };
+        bestPlan = { score, assignments: candidate };
       }
     }
-
-    if (needToFree === 0 && bestPlan) break;
   }
 
-  const finalAssignments = bestPlan ? bestPlan.assignments : baseAssignments;
-  const metrics = auditSolution(dataset, finalAssignments, previousAssignments);
+  // Pass 3: Split fallback for large custom families
+  let finalAssignments = bestPlan ? bestPlan.assignments : null;
+  if (!finalAssignments) {
+    finalAssignments = structuredClone(baseAssignments);
+    for (const g of lateGuests) {
+      const validTables = workingDataset.tables
+        .filter((t) => canPlaceUnitAtTable([g], t, finalAssignments[t.table_id], guestMap, apartLookup))
+        .sort((a, b) => b.warmth_score - a.warmth_score);
+      if (validTables.length > 0) {
+        finalAssignments[validTables[0].table_id].push(g.guest_id);
+      }
+    }
+  }
+
+  const metrics = auditSolution(workingDataset, finalAssignments, baseAssignments, lateGuests);
   return {
-    event_id: dataset.event.event_id,
+    event_id: workingDataset.event.event_id,
     status: metrics.hard_violations === 0 ? 'FEASIBLE' : 'CONFLICT',
     source: 'local-solver',
     metrics,
+    churn_summary: buildChurnSummary(baseAssignments, finalAssignments, lateIds, metrics.moved_guests),
+    added_guests: lateGuests,
     assignments: finalAssignments,
   };
 }
