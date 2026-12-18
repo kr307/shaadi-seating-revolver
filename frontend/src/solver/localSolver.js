@@ -432,6 +432,7 @@ export function solveInitialLocal(dataset) {
 
   const metrics = auditSolution(dataset, assignments, null);
   return {
+    planId: `local_${Date.now().toString(36)}`,
     event_id: dataset.event.event_id,
     status: metrics.hard_violations === 0 ? 'FEASIBLE' : 'CONFLICT',
     source: 'local-solver',
@@ -446,16 +447,31 @@ export function solveLateRsvpLocal(dataset, previousAssignments, newFamily = nul
     ? structuredClone(previousAssignments)
     : solveInitialLocal(workingDataset).assignments;
 
-  // Backfill preset late guests if already seated before a subsequent custom family
+  // Backfill preset late guests & family group if already seated before a subsequent custom family
   const existingIds = new Set(workingDataset.guests.map((g) => g.guest_id));
+  const existingGroupIds = new Set(
+    workingDataset.constraints.keep_together_groups.map((grp) => grp.group_id)
+  );
   const seatedIds = new Set(Object.values(baseAssignments).flat());
   const presetLate = workingDataset.simulated_late_rsvp;
   if (presetLate) {
+    let hasSeatedPreset = false;
     for (const pg of presetLate.guests || []) {
-      if (seatedIds.has(pg.guest_id) && !existingIds.has(pg.guest_id)) {
-        workingDataset.guests.push(pg);
-        existingIds.add(pg.guest_id);
+      if (seatedIds.has(pg.guest_id)) {
+        hasSeatedPreset = true;
+        if (!existingIds.has(pg.guest_id)) {
+          workingDataset.guests.push(pg);
+          existingIds.add(pg.guest_id);
+        }
       }
+    }
+    if (
+      hasSeatedPreset &&
+      presetLate.keep_together_group &&
+      !existingGroupIds.has(presetLate.keep_together_group.group_id)
+    ) {
+      workingDataset.constraints.keep_together_groups.push(presetLate.keep_together_group);
+      existingGroupIds.add(presetLate.keep_together_group.group_id);
     }
   }
 
@@ -477,6 +493,7 @@ export function solveLateRsvpLocal(dataset, previousAssignments, newFamily = nul
   if (lateGuests.length === 0) {
     const metrics = auditSolution(workingDataset, baseAssignments, baseAssignments);
     return {
+      planId: `local_${Date.now().toString(36)}`,
       event_id: workingDataset.event.event_id,
       status: metrics.hard_violations === 0 ? 'FEASIBLE' : 'CONFLICT',
       source: 'local-solver',
@@ -509,6 +526,7 @@ export function solveLateRsvpLocal(dataset, previousAssignments, newFamily = nul
     finalAssignments[target.table_id].push(...lateIds);
     const metrics = auditSolution(workingDataset, finalAssignments, baseAssignments, lateGuests);
     return {
+      planId: `local_${Date.now().toString(36)}`,
       event_id: workingDataset.event.event_id,
       status: metrics.hard_violations === 0 ? 'FEASIBLE' : 'CONFLICT',
       source: 'local-solver',
@@ -613,6 +631,7 @@ export function solveLateRsvpLocal(dataset, previousAssignments, newFamily = nul
 
   const metrics = auditSolution(workingDataset, finalAssignments, baseAssignments, lateGuests);
   return {
+    planId: `local_${Date.now().toString(36)}`,
     event_id: workingDataset.event.event_id,
     status: metrics.hard_violations === 0 ? 'FEASIBLE' : 'CONFLICT',
     source: 'local-solver',
