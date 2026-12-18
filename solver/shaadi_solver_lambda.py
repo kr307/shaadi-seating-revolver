@@ -36,7 +36,9 @@ def _can_place(
     if unit_wc > 0:
         if not table.get("wheelchair_accessible"):
             return False
-        current_wc = sum(1 for gid in current_ids if guest_map[gid].get("requires_wheelchair"))
+        current_wc = sum(
+            1 for gid in current_ids if guest_map.get(gid, {}).get("requires_wheelchair")
+        )
         if current_wc + unit_wc > table.get("max_wheelchairs", 0):
             return False
 
@@ -150,7 +152,9 @@ def _optimize_warm_swaps(
                 for u_warm in table_units(wt["table_id"]):
                     warm_in_u1 = sum(1 for gid in u_warm if guest_map[gid].get("prefers_warm_table"))
                     for u_other in table_units(ot["table_id"]):
-                        warm_in_u2 = sum(1 for gid in u_other if guest_map[gid].get("prefers_warm_table"))
+                        warm_in_u2 = sum(
+                            1 for gid in u_other if guest_map[gid].get("prefers_warm_table")
+                        )
                         if warm_in_u2 <= warm_in_u1:
                             continue
 
@@ -159,15 +163,113 @@ def _optimize_warm_swaps(
                         u_warm_objs = [guest_map[gid] for gid in u_warm]
                         u_other_objs = [guest_map[gid] for gid in u_other]
 
-                        if _can_place(u_other_objs, wt, rem_warm, guest_map, apart_lookup) and _can_place(
-                            u_warm_objs, ot, rem_other, guest_map, apart_lookup
-                        ):
+                        if _can_place(
+                            u_other_objs, wt, rem_warm, guest_map, apart_lookup
+                        ) and _can_place(u_warm_objs, ot, rem_other, guest_map, apart_lookup):
                             assignments[wt["table_id"]] = rem_warm + u_other
                             assignments[ot["table_id"]] = rem_other + u_warm
                             improved = True
                             break
                     if improved:
                         break
+
+
+def _next_guest_number(
+    dataset: dict[str, Any],
+    previous_assignments: dict[str, list[str]] | None = None,
+) -> int:
+    """Return the next unused numeric guest ID so custom families never collide with existing or preset guests."""
+    max_num = 400
+    all_ids: list[str] = [g["guest_id"] for g in dataset.get("guests", [])]
+    late_preset = dataset.get("simulated_late_rsvp") or {}
+    all_ids.extend(g["guest_id"] for g in late_preset.get("guests", []))
+    if previous_assignments:
+        for gids in previous_assignments.values():
+            all_ids.extend(gids)
+
+    for gid in all_ids:
+        if isinstance(gid, str) and gid.startswith("G") and gid[1:].isdigit():
+            max_num = max(max_num, int(gid[1:]))
+    return max_num + 1
+
+
+def _build_custom_late_rsvp(
+    dataset: dict[str, Any],
+    new_family: dict[str, Any],
+    previous_assignments: dict[str, list[str]] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
+    """Build synthetic guest entries, a hard keep-together group, and keep-apart pairs from the API contract."""
+    family_name = str(new_family.get("family_name") or "Late RSVP Family").strip()
+    side = str(new_family.get("side") or "bride").strip().lower()
+    if side not in {"bride", "groom"}:
+        side = "bride"
+
+    guest_count = max(1, int(new_family.get("guest_count", 1)))
+    elder_count = max(0, min(int(new_family.get("elder_count", 0)), guest_count))
+    wheelchair_count = max(0, min(int(new_family.get("wheelchair_count", 0)), guest_count))
+    prefers_warm = bool(new_family.get("prefers_warm_table", False))
+    avoid_family_ids = {
+        str(fid).strip() for fid in (new_family.get("avoid_family_ids") or []) if str(fid).strip()
+    }
+
+    start_num = _next_guest_number(dataset, previous_assignments)
+    family_id = f"FAM_LATE_{start_num}"
+
+    late_guests: list[dict[str, Any]] = []
+    for i in range(guest_count):
+        gid = f"G{start_num + i:03d}"
+        is_elder = i < elder_count
+        needs_wc = i < wheelchair_count
+        age_group = "elder" if is_elder else "adult"
+        role = "grandparent" if is_elder else "relative"
+        avoid_draught = is_elder or needs_wc or prefers_warm
+        member_tag = f"Elder {i + 1}" if is_elder else f"Member {i + 1}"
+
+        late_guests.append(
+            {
+                "guest_id": gid,
+                "name": f"{family_name} ({member_tag})",
+                "family_id": family_id,
+                "family_name": family_name,
+                "side": side,
+                "age_group": age_group,
+                "role": role,
+                "rsvp_status": "late_rsvp",
+                "requires_wheelchair": needs_wc,
+                "avoid_draught": avoid_draught,
+                "prefers_warm_table": prefers_warm or is_elder,
+                "dietary": "veg",
+            }
+        )
+
+    keep_together_group = {
+        "group_id": f"KTG_{family_id}",
+        "label": f"{family_name} (Late RSVP)",
+        "guest_ids": [g["guest_id"] for g in late_guests],
+        "priority": "hard",
+    }
+
+    extra_apart_pairs: list[dict[str, Any]] = []
+    if avoid_family_ids:
+        existing_pairs = dataset.get("constraints", {}).get("keep_apart_pairs", [])
+        rule_idx = len(existing_pairs) + 1
+        avoided_guests = [
+            g for g in dataset.get("guests", []) if g.get("family_id") in avoid_family_ids
+        ]
+        for ng in late_guests:
+            for ag in avoided_guests:
+                extra_apart_pairs.append(
+                    {
+                        "rule_id": f"KAP_LATE_{rule_idx:03d}",
+                        "guest_a": ng["guest_id"],
+                        "guest_b": ag["guest_id"],
+                        "reason": f"Late RSVP conflict: keep {family_name} apart from {ag.get('family_name', ag.get('family_id'))}.",
+                        "priority": "hard",
+                    }
+                )
+                rule_idx += 1
+
+    return late_guests, keep_together_group, extra_apart_pairs
 
 
 def audit_solution(
@@ -222,10 +324,21 @@ def audit_solution(
             if pair.get("priority") == "hard":
                 hard_violations += 1
 
-    all_groups = list(dataset["constraints"]["keep_together_groups"])
+    seen_group_ids: set[str] = set()
+    all_groups: list[dict[str, Any]] = []
+    for grp in dataset["constraints"]["keep_together_groups"]:
+        gid_key = grp.get("group_id")
+        if gid_key not in seen_group_ids:
+            seen_group_ids.add(gid_key)
+            all_groups.append(grp)
+
     late = dataset.get("simulated_late_rsvp")
-    if late and late.get("keep_together_group") and "G401" in guest_to_table:
-        all_groups.append(late["keep_together_group"])
+    if late and late.get("keep_together_group"):
+        late_grp = late["keep_together_group"]
+        if late_grp.get("group_id") not in seen_group_ids and any(
+            gid in guest_to_table for gid in late_grp.get("guest_ids", [])
+        ):
+            all_groups.append(late_grp)
 
     split_families = 0
     for grp in all_groups:
@@ -242,7 +355,7 @@ def audit_solution(
                 moved_guests.append(
                     {
                         "guest_id": gid,
-                        "name": guest_map[gid]["name"],
+                        "name": guest_map.get(gid, {}).get("name", gid),
                         "from_table": old_tid,
                         "to_table": new_tid,
                     }
@@ -261,6 +374,28 @@ def audit_solution(
     }
 
 
+def _build_churn_summary(
+    base_assignments: dict[str, list[str]],
+    final_assignments: dict[str, list[str]],
+    late_ids: list[str],
+    moved_guests: list[dict[str, str]],
+) -> dict[str, Any]:
+    prev_map = {gid: tid for tid, gids in base_assignments.items() for gid in gids}
+    new_map = {gid: tid for tid, gids in final_assignments.items() for gid in gids}
+
+    new_guests_seated = sum(1 for gid in late_ids if gid in new_map)
+    existing_guests_unchanged = sum(
+        1 for gid, old_tid in prev_map.items() if new_map.get(gid) == old_tid
+    )
+
+    return {
+        "new_guests_seated": new_guests_seated,
+        "existing_guests_unchanged": existing_guests_unchanged,
+        "existing_guests_moved": len(moved_guests),
+        "moved_details": moved_guests,
+    }
+
+
 def solve_initial(dataset: dict[str, Any]) -> dict[str, Any]:
     tables = dataset["tables"]
     guests = dataset["guests"]
@@ -275,7 +410,9 @@ def solve_initial(dataset: dict[str, Any]) -> dict[str, Any]:
         best_table = None
         best_score = float("-inf")
         for table in tables:
-            if not _can_place(unit["guests"], table, assignments[table["table_id"]], guest_map, apart_lookup):
+            if not _can_place(
+                unit["guests"], table, assignments[table["table_id"]], guest_map, apart_lookup
+            ):
                 continue
             sc = _score_placement(unit["guests"], table, weights)
             if sc > best_score:
@@ -287,7 +424,9 @@ def solve_initial(dataset: dict[str, Any]) -> dict[str, Any]:
         else:
             for g in unit["guests"]:
                 for table in tables:
-                    if _can_place([g], table, assignments[table["table_id"]], guest_map, apart_lookup):
+                    if _can_place(
+                        [g], table, assignments[table["table_id"]], guest_map, apart_lookup
+                    ):
                         assignments[table["table_id"]].append(g["guest_id"])
                         break
 
@@ -306,45 +445,106 @@ def solve_initial(dataset: dict[str, Any]) -> dict[str, Any]:
 def solve_late_rsvp(
     dataset: dict[str, Any],
     previous_assignments: dict[str, list[str]] | None,
+    new_family: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    base_assignments = copy.deepcopy(previous_assignments) if previous_assignments else solve_initial(dataset)["assignments"]
-    late = dataset.get("simulated_late_rsvp")
-    if not late:
-        metrics = audit_solution(dataset, base_assignments, dataset["guests"], previous_assignments)
+    working_dataset = copy.deepcopy(dataset)
+    base_assignments = (
+        copy.deepcopy(previous_assignments)
+        if previous_assignments
+        else solve_initial(working_dataset)["assignments"]
+    )
+
+    # Backfill preset late guests if previous_assignments already includes them (e.g. Chawla followed by custom family)
+    existing_guest_ids = {g["guest_id"] for g in working_dataset["guests"]}
+    seated_ids = {gid for gids in base_assignments.values() for gid in gids}
+    preset_late = working_dataset.get("simulated_late_rsvp")
+    if preset_late:
+        for pg in preset_late.get("guests", []):
+            if pg["guest_id"] in seated_ids and pg["guest_id"] not in existing_guest_ids:
+                working_dataset["guests"].append(pg)
+                existing_guest_ids.add(pg["guest_id"])
+
+    if new_family:
+        late_guests, late_group, extra_apart_pairs = _build_custom_late_rsvp(
+            working_dataset, new_family, base_assignments
+        )
+        working_dataset["constraints"]["keep_together_groups"].append(late_group)
+        working_dataset["constraints"]["keep_apart_pairs"].extend(extra_apart_pairs)
+    else:
+        if not preset_late:
+            metrics = audit_solution(
+                working_dataset, base_assignments, working_dataset["guests"], base_assignments
+            )
+            return {
+                "event_id": working_dataset["event"]["event_id"],
+                "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
+                "metrics": metrics,
+                "churn_summary": _build_churn_summary(
+                    base_assignments, base_assignments, [], metrics["moved_guests"]
+                ),
+                "added_guests": [],
+                "assignments": base_assignments,
+            }
+        late_guests = [g for g in preset_late["guests"] if g["guest_id"] not in seated_ids]
+        if preset_late.get("keep_together_group"):
+            working_dataset["constraints"]["keep_together_groups"].append(
+                preset_late["keep_together_group"]
+            )
+
+    if not late_guests:
+        metrics = audit_solution(
+            working_dataset, base_assignments, working_dataset["guests"], base_assignments
+        )
         return {
-            "event_id": dataset["event"]["event_id"],
-            "status": "FEASIBLE",
+            "event_id": working_dataset["event"]["event_id"],
+            "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
             "metrics": metrics,
+            "churn_summary": _build_churn_summary(
+                base_assignments, base_assignments, [], metrics["moved_guests"]
+            ),
+            "added_guests": [],
             "assignments": base_assignments,
         }
 
-    late_guests = late["guests"]
-    all_guests = dataset["guests"] + late_guests
+    all_guests = working_dataset["guests"] + late_guests
     guest_map = {g["guest_id"]: g for g in all_guests}
-    apart_lookup = _build_apart_lookup(dataset["constraints"]["keep_apart_pairs"])
-    tables = dataset["tables"]
+    apart_lookup = _build_apart_lookup(working_dataset["constraints"]["keep_apart_pairs"])
+    weights = working_dataset["constraints"]["solver_weights"]
+    tables = working_dataset["tables"]
 
     late_ids = [g["guest_id"] for g in late_guests]
     late_size = len(late_guests)
     late_wc = sum(1 for g in late_guests if g.get("requires_wheelchair"))
     late_avoid_draught = any(g.get("avoid_draught") for g in late_guests)
+    late_conflict_targets = {
+        c["other_id"] for gid in late_ids for c in apart_lookup.get(gid, [])
+    }
 
+    # Pass 1: Direct placement (0 existing guests moved)
     direct = [
-        t for t in tables if _can_place(late_guests, t, base_assignments[t["table_id"]], guest_map, apart_lookup)
+        t
+        for t in tables
+        if _can_place(late_guests, t, base_assignments[t["table_id"]], guest_map, apart_lookup)
     ]
     if direct:
-        target = max(direct, key=lambda t: t.get("warmth_score", 0))
-        base_assignments[target["table_id"]].extend(late_ids)
-        metrics = audit_solution(dataset, base_assignments, all_guests, previous_assignments)
+        target = max(direct, key=lambda t: _score_placement(late_guests, t, weights))
+        final_assignments = copy.deepcopy(base_assignments)
+        final_assignments[target["table_id"]].extend(late_ids)
+        metrics = audit_solution(working_dataset, final_assignments, all_guests, base_assignments)
         return {
-            "event_id": dataset["event"]["event_id"],
+            "event_id": working_dataset["event"]["event_id"],
             "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
             "metrics": metrics,
-            "assignments": base_assignments,
+            "churn_summary": _build_churn_summary(
+                base_assignments, final_assignments, late_ids, metrics["moved_guests"]
+            ),
+            "added_guests": late_guests,
+            "assignments": final_assignments,
         }
 
+    # Pass 2: Minimal-churn single-table eviction (respecting wheelchair, draught, and keep-apart conflicts)
     guest_group_map: dict[str, dict[str, Any]] = {}
-    for grp in dataset["constraints"]["keep_together_groups"]:
+    for grp in working_dataset["constraints"]["keep_together_groups"]:
         for gid in grp["guest_ids"]:
             guest_group_map[gid] = grp
 
@@ -355,7 +555,8 @@ def solve_late_rsvp(
         if late_avoid_draught and target_table["warmth_tier"] == "draughty":
             continue
         if late_wc > 0 and (
-            not target_table.get("wheelchair_accessible") or late_wc > target_table.get("max_wheelchairs", 0)
+            not target_table.get("wheelchair_accessible")
+            or late_wc > target_table.get("max_wheelchairs", 0)
         ):
             continue
         if late_size > target_table["capacity"]:
@@ -364,8 +565,6 @@ def solve_late_rsvp(
         current_ids = base_assignments[target_table["table_id"]]
         free_now = target_table["capacity"] - len(current_ids)
         need_to_free = max(0, late_size - free_now)
-        current_wc = sum(1 for gid in current_ids if guest_map[gid].get("requires_wheelchair"))
-        allowed_wc = target_table.get("max_wheelchairs", 0) if target_table.get("wheelchair_accessible") else 0
 
         resident_units = []
         seen_grp: set[str] = set()
@@ -378,27 +577,44 @@ def solve_late_rsvp(
                     resident_units.append(
                         {
                             "ids": members,
-                            "wc": sum(1 for mid in members if guest_map[mid].get("requires_wheelchair")),
+                            "wc": sum(
+                                1
+                                for mid in members
+                                if guest_map.get(mid, {}).get("requires_wheelchair")
+                            ),
+                            "conflicts_with_late": any(
+                                mid in late_conflict_targets for mid in members
+                            ),
                         }
                     )
             else:
                 resident_units.append(
-                    {"ids": [gid], "wc": 1 if guest_map[gid].get("requires_wheelchair") else 0}
+                    {
+                        "ids": [gid],
+                        "wc": 1 if guest_map.get(gid, {}).get("requires_wheelchair") else 0,
+                        "conflicts_with_late": gid in late_conflict_targets,
+                    }
                 )
 
+        # Evict conflicting units first, then smallest non-wheelchair units that satisfy space needed
         resident_units.sort(
-            key=lambda u: (u["wc"], 0 if len(u["ids"]) >= need_to_free else 1, len(u["ids"]))
+            key=lambda u: (
+                0 if u["conflicts_with_late"] else 1,
+                u["wc"],
+                0 if len(u["ids"]) >= need_to_free else 1,
+                len(u["ids"]),
+            )
         )
 
         candidate = copy.deepcopy(base_assignments)
-        freed = free_now
-        rem_wc = current_wc
         moved_count = 0
 
         for unit in resident_units:
-            if freed >= late_size and rem_wc + late_wc <= allowed_wc:
+            if _can_place(
+                late_guests, target_table, candidate[target_table["table_id"]], guest_map, apart_lookup
+            ):
                 break
-            unit_objs = [guest_map[gid] for gid in unit["ids"]]
+            unit_objs = [guest_map[gid] for gid in unit["ids"] if gid in guest_map]
             dest_candidates = [
                 t
                 for t in tables
@@ -407,29 +623,50 @@ def solve_late_rsvp(
             ]
             if not dest_candidates:
                 continue
-            dest = max(dest_candidates, key=lambda t: t.get("warmth_score", 0))
+            dest = max(dest_candidates, key=lambda t: _score_placement(unit_objs, t, weights))
             candidate[target_table["table_id"]] = [
                 gid for gid in candidate[target_table["table_id"]] if gid not in unit["ids"]
             ]
             candidate[dest["table_id"]].extend(unit["ids"])
-            freed += len(unit["ids"])
-            rem_wc -= unit["wc"]
             moved_count += len(unit["ids"])
 
-        if freed >= late_size and rem_wc + late_wc <= allowed_wc:
+        if _can_place(
+            late_guests, target_table, candidate[target_table["table_id"]], guest_map, apart_lookup
+        ):
             candidate[target_table["table_id"]].extend(late_ids)
-            score = -moved_count * 100 + target_table.get("warmth_score", 0) * 5 + (10 if target_table.get("near_stage") else 0)
+            score = (
+                -moved_count * 100
+                + target_table.get("warmth_score", 0) * 5
+                + (10 if target_table.get("near_stage") else 0)
+            )
             if score > best_score:
                 best_score = score
                 best_assignments = candidate
 
-    final_assignments = best_assignments if best_assignments is not None else base_assignments
-    metrics = audit_solution(dataset, final_assignments, all_guests, previous_assignments)
+    # Pass 3: Split fallback (handles custom families larger than single-table capacity)
+    if best_assignments is None:
+        split_candidate = copy.deepcopy(base_assignments)
+        for g in late_guests:
+            valid_tables = [
+                t
+                for t in tables
+                if _can_place([g], t, split_candidate[t["table_id"]], guest_map, apart_lookup)
+            ]
+            if valid_tables:
+                dest = max(valid_tables, key=lambda t: _score_placement([g], t, weights))
+                split_candidate[dest["table_id"]].append(g["guest_id"])
+        best_assignments = split_candidate
+
+    metrics = audit_solution(working_dataset, best_assignments, all_guests, base_assignments)
     return {
-        "event_id": dataset["event"]["event_id"],
+        "event_id": working_dataset["event"]["event_id"],
         "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
         "metrics": metrics,
-        "assignments": final_assignments,
+        "churn_summary": _build_churn_summary(
+            base_assignments, best_assignments, late_ids, metrics["moved_guests"]
+        ),
+        "added_guests": late_guests,
+        "assignments": best_assignments,
     }
 
 
@@ -441,7 +678,11 @@ def lambda_handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any
     plan_id = payload.get("planId") or f"plan_{dataset['event']['event_id']}"
 
     if action == "late_rsvp":
-        result = solve_late_rsvp(dataset, payload.get("previous_assignments"))
+        result = solve_late_rsvp(
+            dataset,
+            payload.get("previous_assignments"),
+            payload.get("new_family"),
+        )
     else:
         result = solve_initial(dataset)
 
