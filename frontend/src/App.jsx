@@ -1,12 +1,47 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Link2, Plus, Search, X } from 'lucide-react';
 import demoDataset from '../../demo_400.json';
-import { isLiveBackendConfigured, simulateLateRsvp, solveSeating } from './api';
+import { getSavedPlan, isLiveBackendConfigured, simulateLateRsvp, solveSeating } from './api';
 import Floorplan2D from './components/Floorplan2D';
 import LateRsvpModal from './components/LateRsvpModal';
 import RulesView from './components/RulesView';
 import TableDirectory from './components/TableDirectory';
 import TableInspector from './components/TableInspector';
+
+const LOCAL_PLAN_STORAGE_PREFIX = 'shaadi_plan_';
+
+function syncUrlPlanId(planId) {
+  if (!planId) return;
+  const nextUrl = new URL(window.location.href);
+  nextUrl.searchParams.set('planId', planId);
+  window.history.replaceState(null, '', nextUrl.toString());
+}
+
+function saveLocalPlanSnapshot(planId, payload, allAddedGuests, extraPairs) {
+  if (!planId) return;
+  try {
+    localStorage.setItem(
+      `${LOCAL_PLAN_STORAGE_PREFIX}${planId}`,
+      JSON.stringify({
+        ...payload,
+        added_guests: allAddedGuests,
+        extra_apart_pairs: extraPairs,
+      })
+    );
+  } catch {
+    // Ignore quota errors in private browsing
+  }
+}
+
+function loadLocalPlanSnapshot(planId) {
+  if (!planId) return null;
+  try {
+    const raw = localStorage.getItem(`${LOCAL_PLAN_STORAGE_PREFIX}${planId}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const [solution, setSolution] = useState(null);
@@ -14,7 +49,9 @@ export default function App() {
   const [extraApartPairs, setExtraApartPairs] = useState([]);
   const [presetApplied, setPresetApplied] = useState(false);
   const [lastRsvpInfo, setLastRsvpInfo] = useState(null);
+  const [showMovedDetails, setShowMovedDetails] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const [activeTab, setActiveTab] = useState('tables'); // 'tables' | 'map' | 'rules'
   const [selectedTableId, setSelectedTableId] = useState('T01');
@@ -24,7 +61,12 @@ export default function App() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    handleInitialSolve();
+    const urlPlanId = new URLSearchParams(window.location.search).get('planId');
+    if (urlPlanId) {
+      handleLoadSavedPlan(urlPlanId);
+    } else {
+      handleInitialSolve();
+    }
   }, []);
 
   const guestMap = useMemo(() => {
@@ -40,35 +82,49 @@ export default function App() {
     []
   );
 
-  // Keep dataset synced with previously added custom families so chained late RSVPs stay consistent
+  // Keep dataset synced with previously added families so chained late RSVPs retain all metadata & wheelchair counts
   const activeDataset = useMemo(() => {
-    const presetIds = new Set((demoDataset.simulated_late_rsvp?.guests || []).map((g) => g.guest_id));
-    const customOnly = addedGuests.filter((g) => !presetIds.has(g.guest_id));
-    if (customOnly.length === 0 && extraApartPairs.length === 0) {
+    if (addedGuests.length === 0 && extraApartPairs.length === 0) {
       return demoDataset;
     }
 
-    const customGroupsMap = new Map();
-    for (const g of customOnly) {
-      if (!customGroupsMap.has(g.family_id)) {
-        customGroupsMap.set(g.family_id, {
-          group_id: `KTG_${g.family_id}`,
-          label: `${g.family_name} (Late RSVP)`,
+    const baseIds = new Set(demoDataset.guests.map((g) => g.guest_id));
+    const mergedGuests = [...demoDataset.guests];
+    for (const g of addedGuests) {
+      if (!baseIds.has(g.guest_id)) {
+        mergedGuests.push(g);
+        baseIds.add(g.guest_id);
+      }
+    }
+
+    const existingGroupIds = new Set(demoDataset.constraints.keep_together_groups.map((grp) => grp.group_id));
+    const extraGroupsMap = new Map();
+    for (const g of addedGuests) {
+      const groupId = g.family_id === 'FAM_LATE_01' ? 'KTG_FAM_LATE_01' : `KTG_${g.family_id}`;
+      if (existingGroupIds.has(groupId)) continue;
+      if (!extraGroupsMap.has(groupId)) {
+        extraGroupsMap.set(groupId, {
+          group_id: groupId,
+          label: g.family_name,
           guest_ids: [],
           priority: 'hard',
         });
       }
-      customGroupsMap.get(g.family_id).guest_ids.push(g.guest_id);
+      extraGroupsMap.get(groupId).guest_ids.push(g.guest_id);
     }
 
     return {
       ...demoDataset,
-      guests: [...demoDataset.guests, ...customOnly],
+      event: {
+        ...demoDataset.event,
+        total_guests: mergedGuests.length,
+      },
+      guests: mergedGuests,
       constraints: {
         ...demoDataset.constraints,
         keep_together_groups: [
           ...demoDataset.constraints.keep_together_groups,
-          ...customGroupsMap.values(),
+          ...extraGroupsMap.values(),
         ],
         keep_apart_pairs: [
           ...demoDataset.constraints.keep_apart_pairs,
@@ -104,7 +160,8 @@ export default function App() {
 
   const movedGuestLookup = useMemo(() => {
     const map = new Map();
-    for (const item of solution?.metrics?.moved_guests || []) {
+    const movedList = solution?.churn_summary?.moved_details || solution?.metrics?.moved_guests || [];
+    for (const item of movedList) {
       map.set(item.guest_id, item);
     }
     return map;
@@ -112,7 +169,8 @@ export default function App() {
 
   const changedTableIds = useMemo(() => {
     const set = new Set();
-    for (const item of solution?.metrics?.moved_guests || []) {
+    const movedList = solution?.churn_summary?.moved_details || solution?.metrics?.moved_guests || [];
+    for (const item of movedList) {
       set.add(item.from_table);
       set.add(item.to_table);
     }
@@ -162,9 +220,78 @@ export default function App() {
     return matchingTables;
   }, [searchQuery, solution, guestMap]);
 
-  async function handleInitialSolve() {
+  function hydrateSavedPlan(res) {
+    const hydratedAdded = Array.isArray(res.added_guests) ? res.added_guests : [];
+    const hydratedPairs = Array.isArray(res.extra_apart_pairs) ? res.extra_apart_pairs : [];
+    const seatedSet = new Set(Object.values(res.assignments || {}).flat());
+    const presetGuests = demoDataset.simulated_late_rsvp?.guests || [];
+    const hasPreset = presetGuests.some((pg) => seatedSet.has(pg.guest_id));
+
+    const mergedAdded = new Map(hydratedAdded.map((g) => [g.guest_id, g]));
+    if (hasPreset) {
+      for (const pg of presetGuests) {
+        if (seatedSet.has(pg.guest_id) && !mergedAdded.has(pg.guest_id)) {
+          mergedAdded.set(pg.guest_id, pg);
+        }
+      }
+    }
+    const finalAdded = [...mergedAdded.values()];
+
+    setSolution(res);
+    setAddedGuests(finalAdded);
+    setExtraApartPairs(hydratedPairs);
+    setPresetApplied(hasPreset);
+    setShowMovedDetails(false);
+
+    if (res.churn_summary) {
+      const targetIds = new Set(finalAdded.map((g) => g.guest_id));
+      const hostedTables = Object.entries(res.assignments || {})
+        .filter(([, gids]) => gids.some((id) => targetIds.has(id)))
+        .map(([tid]) => tid);
+      if (hostedTables.length > 0) setSelectedTableId(hostedTables[0]);
+      setLastRsvpInfo({
+        familyName: finalAdded[0]?.family_name || 'Late-RSVP Family',
+        count: res.churn_summary.new_guests_seated ?? finalAdded.length,
+        tables: hostedTables,
+        churnSummary: res.churn_summary,
+      });
+    } else {
+      setLastRsvpInfo(null);
+    }
+
+    if (res.planId) {
+      syncUrlPlanId(res.planId);
+    }
+  }
+
+  async function handleLoadSavedPlan(planId) {
     setLoading(true);
     setError('');
+    try {
+      if (isLiveBackendConfigured()) {
+        const res = await getSavedPlan(planId);
+        hydrateSavedPlan(res);
+        return;
+      }
+
+      const localSnapshot = loadLocalPlanSnapshot(planId);
+      if (localSnapshot) {
+        hydrateSavedPlan(localSnapshot);
+        return;
+      }
+
+      throw new Error(`Saved plan '${planId}' was not found locally. Generated a fresh seating plan instead.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : `Failed to load plan '${planId}'`;
+      await handleInitialSolve(msg);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleInitialSolve(preserveError = '') {
+    setLoading(true);
+    setError(preserveError);
     try {
       const res = await solveSeating(demoDataset);
       setSolution(res);
@@ -172,7 +299,12 @@ export default function App() {
       setExtraApartPairs([]);
       setPresetApplied(false);
       setLastRsvpInfo(null);
+      setShowMovedDetails(false);
       if (filterTier === 'changed') setFilterTier('all');
+      if (res.planId) {
+        syncUrlPlanId(res.planId);
+        saveLocalPlanSnapshot(res.planId, res, [], []);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to solve seating');
     } finally {
@@ -187,14 +319,12 @@ export default function App() {
         ? []
         : demoDataset.simulated_late_rsvp?.guests || [];
 
-    if (newGuests.length > 0) {
-      setAddedGuests((prev) => {
-        const merged = new Map(prev.map((g) => [g.guest_id, g]));
-        for (const g of newGuests) merged.set(g.guest_id, g);
-        return [...merged.values()];
-      });
-    }
+    const mergedMap = new Map(addedGuests.map((g) => [g.guest_id, g]));
+    for (const g of newGuests) mergedMap.set(g.guest_id, g);
+    const nextAddedGuests = [...mergedMap.values()];
+    setAddedGuests(nextAddedGuests);
 
+    let nextExtraPairs = extraApartPairs;
     if (customFamily?.avoid_family_ids?.length && newGuests.length > 0) {
       const avoidSet = new Set(customFamily.avoid_family_ids);
       const avoidedGuests = activeDataset.guests.filter((g) => avoidSet.has(g.family_id));
@@ -213,11 +343,18 @@ export default function App() {
         }
       }
       if (newPairs.length > 0) {
-        setExtraApartPairs((prev) => [...prev, ...newPairs]);
+        nextExtraPairs = [...extraApartPairs, ...newPairs];
+        setExtraApartPairs(nextExtraPairs);
       }
     }
 
     setSolution(res);
+    setShowMovedDetails(false);
+
+    if (res.planId) {
+      syncUrlPlanId(res.planId);
+      saveLocalPlanSnapshot(res.planId, res, nextAddedGuests, nextExtraPairs);
+    }
 
     const targetIds = new Set(newGuests.map((g) => g.guest_id));
     const hostedTables = Object.entries(res.assignments || {})
@@ -235,14 +372,14 @@ export default function App() {
 
     setLastRsvpInfo({
       familyName: familyLabel,
-      count: newGuests.length,
+      count: res.churn_summary?.new_guests_seated ?? newGuests.length,
       tables: hostedTables,
       churnSummary: res.churn_summary || null,
     });
   }
 
   async function handleSimulatePresetLateRsvp() {
-    if (!solution?.assignments || presetApplied) return;
+    if (!solution?.assignments || presetApplied || loading) return;
     setLoading(true);
     setError('');
     try {
@@ -257,7 +394,7 @@ export default function App() {
   }
 
   async function handleCustomLateRsvpSubmit(newFamily) {
-    if (!solution?.assignments) return;
+    if (!solution?.assignments || loading) return;
     setLoading(true);
     setError('');
     try {
@@ -269,6 +406,17 @@ export default function App() {
       setModalOpen(false);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleCopyShareLink() {
+    if (!solution?.planId) return;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      setError('Could not copy link automatically. Copy the URL from your browser address bar.');
     }
   }
 
@@ -302,6 +450,12 @@ export default function App() {
   const selectedTable = tableMap.get(selectedTableId) || demoDataset.tables[0];
   const seatedAtSelected = solution?.assignments?.[selectedTable.table_id] || [];
   const metrics = solution?.metrics;
+  const movedDetails =
+    lastRsvpInfo?.churnSummary?.moved_details || metrics?.moved_guests || [];
+  const movedCount =
+    lastRsvpInfo?.churnSummary?.existing_guests_moved ??
+    metrics?.guests_moved_from_previous ??
+    0;
 
   return (
     <div className="min-h-screen bg-[#F3F4F6] text-[#0F1111]">
@@ -314,15 +468,36 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {solution?.planId && (
+              <button
+                type="button"
+                onClick={handleCopyShareLink}
+                disabled={loading}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                    Copied Link
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="h-3.5 w-3.5" />
+                    Copy Shareable Plan Link
+                  </>
+                )}
+              </button>
+            )}
+
             {hasLateChanges && (
               <button
                 type="button"
-                onClick={handleInitialSolve}
+                onClick={() => handleInitialSolve('')}
                 disabled={loading}
-                className="rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-50"
+                className="rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                Reset to 400 guests
+                {loading ? 'Working...' : 'Reset to 400 guests'}
               </button>
             )}
 
@@ -342,7 +517,11 @@ export default function App() {
               disabled={loading || presetApplied}
               className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {presetApplied ? 'Chawla family seated' : 'Simulate Late RSVP (+6 Chawla)'}
+              {loading
+                ? 'Seating...'
+                : presetApplied
+                  ? 'Chawla family seated'
+                  : 'Simulate Late RSVP (+6 Chawla)'}
             </button>
           </div>
         </div>
@@ -360,19 +539,27 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`border-b-2 px-3 py-2.5 transition-colors ${activeTab === tab.id
-                    ? 'border-[#FF9900] text-white'
-                    : 'border-transparent text-slate-300 hover:text-white'
-                    }`}
+                  className={`border-b-2 px-3 py-2.5 transition-colors ${
+                    activeTab === tab.id
+                      ? 'border-[#FF9900] text-white'
+                      : 'border-transparent text-slate-300 hover:text-white'
+                  }`}
                 >
                   {tab.label}
                 </button>
               ))}
             </nav>
 
-            <span className="py-2 text-[11px] text-slate-300">
-              {isLiveBackendConfigured() ? 'Connected to AWS API' : 'Local solver mode'}
-            </span>
+            <div className="flex items-center gap-3 py-2 text-[11px] text-slate-300">
+              {solution?.planId && (
+                <span>
+                  Plan: <strong className="font-mono text-white">{solution.planId}</strong>
+                </span>
+              )}
+              <span>
+                {isLiveBackendConfigured() ? 'Connected to AWS API' : 'Local solver mode'}
+              </span>
+            </div>
           </div>
         </div>
       </header>
@@ -401,7 +588,7 @@ export default function App() {
             {hasLateChanges && (
               <span>
                 Guests moved:{' '}
-                <strong className="text-[#007185]">{metrics?.guests_moved_from_previous ?? 0}</strong>
+                <strong className="text-[#007185]">{movedCount}</strong>
               </span>
             )}
           </div>
@@ -421,52 +608,107 @@ export default function App() {
         </section>
 
         {error && (
-          <div className="rounded-lg border border-[#B12704]/40 bg-[#FDF3F2] px-4 py-3 text-xs text-[#B12704]">
-            {error}
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-lg border border-[#B12704]/40 bg-[#FDF3F2] px-4 py-3 text-xs text-[#B12704]"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError('')}
+              className="shrink-0 rounded p-0.5 text-[#B12704] hover:bg-[#B12704]/10"
+              aria-label="Dismiss error"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 
-        {/* Late RSVP Plain-English Change Notice */}
+        {/* Minimal-Churn Diff Banner */}
         {lastRsvpInfo && (
           <section className="rounded-lg border border-[#C45500]/40 bg-[#FFF8F3] px-4 py-3 text-xs text-[#0F1111]">
-            <p>
-              <strong>Late RSVP updated:</strong> Seated {lastRsvpInfo.count} guest
-              {lastRsvpInfo.count === 1 ? '' : 's'} from{' '}
-              <strong>{lastRsvpInfo.familyName}</strong> at{' '}
-              {lastRsvpInfo.tables.map((tid, i) => (
-                <span key={tid}>
-                  {i > 0 && ', '}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTableId(tid)}
-                    className="font-semibold text-[#007185] hover:underline"
-                  >
-                    {tid}
-                  </button>
-                </span>
-              ))}
-              .{' '}
-              {lastRsvpInfo.churnSummary && (
-                <>
-                  Kept <strong>{lastRsvpInfo.churnSummary.existing_guests_unchanged}</strong> existing
-                  guests unchanged; moved{' '}
-                </>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p>
+                <strong>
+                  +{lastRsvpInfo.churnSummary?.new_guests_seated ?? lastRsvpInfo.count} seated
+                </strong>
+                {lastRsvpInfo.churnSummary && (
+                  <>
+                    {' · '}
+                    <strong>{lastRsvpInfo.churnSummary.existing_guests_unchanged}</strong> original
+                    guests unchanged
+                  </>
+                )}
+                {' · '}
+                <strong className="text-[#007185]">
+                  {movedCount === 0 ? '0 moved' : `Only ${movedCount} moved`}
+                </strong>
+                {' — '}
+                <span>{lastRsvpInfo.familyName}</span>
+                {lastRsvpInfo.tables.length > 0 && (
+                  <>
+                    {' at '}
+                    {lastRsvpInfo.tables.map((tid, i) => (
+                      <span key={tid}>
+                        {i > 0 && ', '}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTableId(tid)}
+                          className="font-semibold text-[#007185] hover:underline"
+                        >
+                          {tid}
+                        </button>
+                      </span>
+                    ))}
+                  </>
+                )}
+              </p>
+
+              {movedDetails.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowMovedDetails((prev) => !prev)}
+                  className="inline-flex items-center gap-1 font-semibold text-[#007185] hover:underline"
+                >
+                  {showMovedDetails ? (
+                    <>
+                      Hide moved details
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      View moved details ({movedDetails.length})
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </>
+                  )}
+                </button>
               )}
-              {!lastRsvpInfo.churnSummary && 'Moved '}
-              <strong>{metrics?.guests_moved_from_previous ?? 0}</strong> existing guest
-              {(metrics?.guests_moved_from_previous ?? 0) === 1 ? '' : 's'}
-              {(metrics?.moved_guests || []).length > 0 && (
-                <>
-                  {' '}
-                  (
-                  {(metrics?.moved_guests || [])
-                    .map((m) => `${m.name}: ${m.from_table} → ${m.to_table}`)
-                    .join(', ')}
-                  )
-                </>
-              )}
-              .
-            </p>
+            </div>
+
+            {showMovedDetails && movedDetails.length > 0 && (
+              <ul className="mt-2.5 grid grid-cols-1 gap-1.5 border-t border-[#C45500]/20 pt-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {movedDetails.map((m) => (
+                  <li key={m.guest_id} className="text-[11px] text-[#0F1111]">
+                    <span className="font-medium">{m.name}</span>:{' '}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTableId(m.from_table)}
+                      className="text-[#565959] hover:text-[#007185] hover:underline"
+                    >
+                      {m.from_table}
+                    </button>{' '}
+                    →{' '}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTableId(m.to_table)}
+                      className="font-semibold text-[#007185] hover:underline"
+                    >
+                      {m.to_table}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         )}
 
@@ -485,10 +727,11 @@ export default function App() {
                 key={chip.id}
                 type="button"
                 onClick={() => setFilterTier(chip.id)}
-                className={`rounded-md border px-3 py-1.5 font-medium transition-colors ${filterTier === chip.id
-                  ? 'border-[#007185] bg-[#EDFDFF] text-[#007185]'
-                  : 'border-[#D5D9D9] bg-white text-[#0F1111] hover:bg-[#F7FAFA]'
-                  }`}
+                className={`rounded-md border px-3 py-1.5 font-medium transition-colors ${
+                  filterTier === chip.id
+                    ? 'border-[#007185] bg-[#EDFDFF] text-[#007185]'
+                    : 'border-[#D5D9D9] bg-white text-[#0F1111] hover:bg-[#F7FAFA]'
+                }`}
               >
                 {chip.label}
               </button>
