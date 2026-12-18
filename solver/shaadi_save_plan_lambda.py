@@ -1,12 +1,15 @@
-"""ShaadiSavePlanLambda: Persists the solved seating plan to DynamoDB table ShaadiPlans."""
-
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
 import boto3
+
+TABLE_NAME = os.environ.get("TABLE_NAME", "ShaadiPlans")
+dynamodb = boto3.resource("dynamodb")
+table = dynamodb.Table(TABLE_NAME)
 
 
 def _to_dynamo(value: Any) -> Any:
@@ -20,28 +23,23 @@ def _to_dynamo(value: Any) -> Any:
 
 
 def lambda_handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
-    table_name = os.environ.get("TABLE_NAME", "ShaadiPlans")
-    dynamodb = boto3.resource("dynamodb")
-    table = dynamodb.Table(table_name)
+    data = event["Payload"] if isinstance(event.get("Payload"), dict) else event
 
-    item = {
-        "planId": event["planId"],
-        "event_id": event["event_id"],
-        "status": event["status"],
-        "action": event.get("action", "solve"),
-        "updatedAt": event.get("updatedAt"),
-        "metrics": _to_dynamo(event["metrics"]),
-        "assignments": event["assignments"],
+    updated_at = data.get("updatedAt") or datetime.now(timezone.utc).isoformat()
+    result: dict[str, Any] = {
+        "planId": data["planId"],
+        "event_id": data["event_id"],
+        "status": data["status"],
+        "action": data.get("action", "solve"),
+        "updatedAt": updated_at,
+        "metrics": data["metrics"],
+        "assignments": data["assignments"],
     }
-    table.put_item(Item=item)
 
-    return {
-        "planId": event["planId"],
-        "event_id": event["event_id"],
-        "status": event["status"],
-        "action": event.get("action", "solve"),
-        "updatedAt": event.get("updatedAt"),
-        "metrics": event["metrics"],
-        "assignments": event["assignments"],
-        "saved": True,
-    }
+    if "churn_summary" in data and data["churn_summary"] is not None:
+        result["churn_summary"] = data["churn_summary"]
+    if "added_guests" in data and data["added_guests"] is not None:
+        result["added_guests"] = data["added_guests"]
+
+    table.put_item(Item=_to_dynamo(result))
+    return {**result, "saved": True}
