@@ -156,12 +156,22 @@ function buildCustomLateRsvp(dataset, newFamily, previousAssignments = null) {
   const sideRaw = String(newFamily.side || 'bride').trim().toLowerCase();
   const side = sideRaw === 'groom' ? 'groom' : 'bride';
 
-  const guestCount = Math.max(1, Number.parseInt(newFamily.guest_count ?? 1, 10));
-  const elderCount = Math.max(0, Math.min(Number.parseInt(newFamily.elder_count ?? 0, 10), guestCount));
-  const wheelchairCount = Math.max(0, Math.min(Number.parseInt(newFamily.wheelchair_count ?? 0, 10), guestCount));
+  const rawMembers = Array.isArray(newFamily.members) && newFamily.members.length > 0 ? newFamily.members : null;
+  const guestCount = rawMembers
+    ? rawMembers.length
+    : Math.max(1, Number.parseInt(newFamily.guest_count ?? 1, 10));
+  const fallbackElders = Math.max(0, Math.min(Number.parseInt(newFamily.elder_count ?? 0, 10), guestCount));
+  const fallbackWc = Math.max(0, Math.min(Number.parseInt(newFamily.wheelchair_count ?? 0, 10), guestCount));
   const prefersWarm = Boolean(newFamily.prefers_warm_table);
   const avoidFamilyIds = new Set(
     (newFamily.avoid_family_ids || []).map((fid) => String(fid).trim()).filter(Boolean)
+  );
+
+  const hasMemberElder = Boolean(
+    rawMembers && rawMembers.some((m) => m && typeof m === 'object' && ('is_elder' in m || 'age_group' in m))
+  );
+  const hasMemberWc = Boolean(
+    rawMembers && rawMembers.some((m) => m && typeof m === 'object' && 'requires_wheelchair' in m)
   );
 
   const startNum = nextGuestNumber(dataset, previousAssignments);
@@ -171,16 +181,35 @@ function buildCustomLateRsvp(dataset, newFamily, previousAssignments = null) {
   for (let i = 0; i < guestCount; i += 1) {
     const num = startNum + i;
     const gid = `G${String(num).padStart(3, '0')}`;
-    const isElder = i < elderCount;
-    const needsWc = i < wheelchairCount;
+    const m = rawMembers ? rawMembers[i] : null;
+
+    let customName = '';
+    let isElder = i < fallbackElders;
+    let needsWc = i < fallbackWc;
+    let dietary = 'veg';
+    let mWarm = prefersWarm;
+    let mDraught = isElder || needsWc || prefersWarm;
+
+    if (m && typeof m === 'object') {
+      customName = String(m.name || '').trim();
+      isElder = hasMemberElder
+        ? Boolean(m.is_elder) || String(m.age_group || '').toLowerCase() === 'elder'
+        : i < fallbackElders;
+      needsWc = hasMemberWc ? Boolean(m.requires_wheelchair) : i < fallbackWc;
+      dietary = String(m.dietary || 'veg').trim() || 'veg';
+      mWarm = m.prefers_warm_table !== undefined ? Boolean(m.prefers_warm_table) : prefersWarm;
+      mDraught = m.avoid_draught !== undefined ? Boolean(m.avoid_draught) : isElder || needsWc || mWarm;
+    } else if (typeof m === 'string') {
+      customName = m.trim();
+    }
+
     const ageGroup = isElder ? 'elder' : 'adult';
     const role = isElder ? 'grandparent' : 'relative';
-    const avoidDraught = isElder || needsWc || prefersWarm;
     const memberTag = isElder ? `Elder ${i + 1}` : `Member ${i + 1}`;
 
     lateGuests.push({
       guest_id: gid,
-      name: `${familyName} (${memberTag})`,
+      name: customName || `${familyName} (${memberTag})`,
       family_id: familyId,
       family_name: familyName,
       side,
@@ -188,9 +217,9 @@ function buildCustomLateRsvp(dataset, newFamily, previousAssignments = null) {
       role,
       rsvp_status: 'late_rsvp',
       requires_wheelchair: needsWc,
-      avoid_draught: avoidDraught,
-      prefers_warm_table: prefersWarm || isElder,
-      dietary: 'veg',
+      avoid_draught: mDraught,
+      prefers_warm_table: mWarm || isElder,
+      dietary,
     });
   }
 
@@ -639,5 +668,17 @@ export function solveLateRsvpLocal(dataset, previousAssignments, newFamily = nul
     churn_summary: buildChurnSummary(baseAssignments, finalAssignments, lateIds, metrics.moved_guests),
     added_guests: lateGuests,
     assignments: finalAssignments,
+  };
+}
+
+export function auditPlanLocal(dataset, assignments) {
+  const metrics = auditSolution(dataset, assignments, null, []);
+  return {
+    planId: `local_${Date.now().toString(36)}`,
+    event_id: dataset.event.event_id,
+    status: metrics.hard_violations === 0 ? 'FEASIBLE' : 'CONFLICT',
+    source: 'local-solver',
+    metrics,
+    assignments,
   };
 }

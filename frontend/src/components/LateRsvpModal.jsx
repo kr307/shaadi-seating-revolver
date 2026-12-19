@@ -1,5 +1,18 @@
 import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
+import CustomRsvpManager from './CustomRsvpManager';
+
+function buildDefaultMembers(count, elderCount, wcCount, prevMembers = []) {
+  return Array.from({ length: count }, (_, idx) => {
+    const prev = prevMembers[idx];
+    if (prev) return prev;
+    return {
+      name: '',
+      is_elder: idx < elderCount,
+      requires_wheelchair: idx < wcCount,
+    };
+  });
+}
 
 export default function LateRsvpModal({
   isOpen,
@@ -7,16 +20,24 @@ export default function LateRsvpModal({
   onSubmit,
   loading,
   families,
+  customLateFamilies = [],
+  onEditFamilyName,
+  onEditMemberName,
+  onDeleteFamilyMembers,
+  onDeleteSingleMember,
+  onSelectTable,
   remainingSeats,
   totalCapacity,
   remainingWheelchairSlots,
   totalWheelchairSlots,
 }) {
+  const [modalTab, setModalTab] = useState('add'); // 'add' | 'manage'
   const [familyName, setFamilyName] = useState('');
   const [side, setSide] = useState('bride');
   const [guestCount, setGuestCount] = useState(4);
   const [elderCount, setElderCount] = useState(1);
   const [wheelchairCount, setWheelchairCount] = useState(0);
+  const [members, setMembers] = useState(() => buildDefaultMembers(4, 1, 0));
   const [prefersWarm, setPrefersWarm] = useState(true);
   const [avoidFamilyIds, setAvoidFamilyIds] = useState([]);
   const [familyFilter, setFamilyFilter] = useState('');
@@ -37,8 +58,35 @@ export default function LateRsvpModal({
   function handleGuestCountChange(nextVal) {
     const parsed = Math.max(1, Math.min(20, Number.parseInt(nextVal || '1', 10) || 1));
     setGuestCount(parsed);
-    if (elderCount > parsed) setElderCount(parsed);
-    if (wheelchairCount > parsed) setWheelchairCount(parsed);
+    const nextMembers = buildDefaultMembers(parsed, elderCount, wheelchairCount, members);
+    setMembers(nextMembers);
+    setElderCount(nextMembers.filter((m) => m.is_elder).length);
+    setWheelchairCount(nextMembers.filter((m) => m.requires_wheelchair).length);
+  }
+
+  function handleElderCountChange(nextVal) {
+    const clamped = Math.max(0, Math.min(guestCount, Number.parseInt(nextVal || '0', 10) || 0));
+    setElderCount(clamped);
+    setMembers((prev) =>
+      prev.map((m, idx) => ({ ...m, is_elder: idx < clamped }))
+    );
+  }
+
+  function handleWheelchairCountChange(nextVal) {
+    const clamped = Math.max(0, Math.min(guestCount, Number.parseInt(nextVal || '0', 10) || 0));
+    setWheelchairCount(clamped);
+    setMembers((prev) =>
+      prev.map((m, idx) => ({ ...m, requires_wheelchair: idx < clamped }))
+    );
+  }
+
+  function updateMember(index, patch) {
+    setMembers((prev) => {
+      const next = prev.map((m, idx) => (idx === index ? { ...m, ...patch } : m));
+      setElderCount(next.filter((m) => m.is_elder).length);
+      setWheelchairCount(next.filter((m) => m.requires_wheelchair).length);
+      return next;
+    });
   }
 
   function toggleAvoidFamily(fid) {
@@ -58,15 +106,23 @@ export default function LateRsvpModal({
       setFormError('Family name must be 80 characters or fewer.');
       return;
     }
+
+    const formattedMembers = members.map((m, idx) => ({
+      name: m.name.trim() || `${trimmed} (${m.is_elder ? `Elder ${idx + 1}` : `Member ${idx + 1}`})`,
+      is_elder: Boolean(m.is_elder),
+      requires_wheelchair: Boolean(m.requires_wheelchair),
+    }));
+
     setFormError('');
     await onSubmit({
       family_name: trimmed,
       side,
-      guest_count: guestCount,
-      elder_count: elderCount,
-      wheelchair_count: wheelchairCount,
+      guest_count: formattedMembers.length,
+      elder_count: formattedMembers.filter((m) => m.is_elder).length,
+      wheelchair_count: formattedMembers.filter((m) => m.requires_wheelchair).length,
       prefers_warm_table: prefersWarm,
       avoid_family_ids: avoidFamilyIds,
+      members: formattedMembers,
     });
   }
 
@@ -77,14 +133,14 @@ export default function LateRsvpModal({
       aria-modal="true"
       aria-labelledby="late-rsvp-modal-title"
     >
-      <div className="w-full max-w-lg rounded-lg border border-[#D5D9D9] bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-[#EAEDED] bg-[#232F3E] px-5 py-3.5 text-white rounded-t-lg">
+      <div className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-lg border border-[#D5D9D9] bg-white shadow-xl">
+        <div className="flex items-center justify-between rounded-t-lg border-b border-[#EAEDED] bg-[#232F3E] px-5 py-3.5 text-white">
           <div>
             <h2 id="late-rsvp-modal-title" className="text-sm font-bold">
-              Add Custom Late-RSVP Family
+              Custom Late-RSVP Families
             </h2>
             <p className="text-[11px] text-slate-300">
-              Seats the new family together while minimizing moves for already-seated guests
+              Add named family members, or edit and delete added families and individuals
             </p>
           </div>
           <button
@@ -98,190 +154,278 @@ export default function LateRsvpModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#EAEDED] bg-[#F7FAFA] px-3 py-2 text-[11px] text-[#565959]">
-            <span>
-              Available seats:{' '}
-              <strong className="text-[#0F1111]">
-                {remainingSeats} / {totalCapacity}
-              </strong>
-            </span>
-            <span>
-              Available wheelchair slots:{' '}
-              <strong className="text-[#0F1111]">
-                {remainingWheelchairSlots} / {totalWheelchairSlots}
-              </strong>
-            </span>
-          </div>
+        <div className="flex border-b border-[#EAEDED] bg-[#F7FAFA] px-5 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setModalTab('add')}
+            className={`border-b-2 px-3 py-2.5 transition-colors ${
+              modalTab === 'add'
+                ? 'border-[#FF9900] text-[#0F1111]'
+                : 'border-transparent text-[#565959] hover:text-[#0F1111]'
+            }`}
+          >
+            Add New Family
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab('manage')}
+            className={`border-b-2 px-3 py-2.5 transition-colors ${
+              modalTab === 'manage'
+                ? 'border-[#FF9900] text-[#0F1111]'
+                : 'border-transparent text-[#565959] hover:text-[#0F1111]'
+            }`}
+          >
+            Edit / Delete Added ({customLateFamilies.length})
+          </button>
+        </div>
 
-          {formError && (
-            <div className="rounded-md border border-[#B12704]/40 bg-[#FDF3F2] px-3 py-2 text-[#B12704]">
-              {formError}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-family-name">
-                Family Name *
-              </label>
-              <input
-                id="new-family-name"
-                type="text"
-                maxLength={80}
-                value={familyName}
-                onChange={(e) => setFamilyName(e.target.value)}
-                placeholder="e.g. Malhotra Cousins"
-                className="w-full rounded-md border border-[#888C8C] px-3 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-family-side">
-                Wedding Side
-              </label>
-              <select
-                id="new-family-side"
-                value={side}
-                onChange={(e) => setSide(e.target.value)}
-                className="w-full rounded-md border border-[#888C8C] bg-white px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
-              >
-                <option value="bride">Bride</option>
-                <option value="groom">Groom</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-guest-count">
-                Guests
-              </label>
-              <input
-                id="new-guest-count"
-                type="number"
-                min={1}
-                max={20}
-                value={guestCount}
-                onChange={(e) => handleGuestCountChange(e.target.value)}
-                className="w-full rounded-md border border-[#888C8C] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-elder-count">
-                Elders
-              </label>
-              <input
-                id="new-elder-count"
-                type="number"
-                min={0}
-                max={guestCount}
-                value={elderCount}
-                onChange={(e) =>
-                  setElderCount(
-                    Math.max(0, Math.min(guestCount, Number.parseInt(e.target.value || '0', 10) || 0))
-                  )
-                }
-                className="w-full rounded-md border border-[#888C8C] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-wc-count">
-                Wheelchairs
-              </label>
-              <input
-                id="new-wc-count"
-                type="number"
-                min={0}
-                max={guestCount}
-                value={wheelchairCount}
-                onChange={(e) =>
-                  setWheelchairCount(
-                    Math.max(0, Math.min(guestCount, Number.parseInt(e.target.value || '0', 10) || 0))
-                  )
-                }
-                className="w-full rounded-md border border-[#888C8C] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <label className="flex items-center gap-2 text-xs text-[#0F1111]">
-            <input
-              type="checkbox"
-              checked={prefersWarm}
-              onChange={(e) => setPrefersWarm(e.target.checked)}
-              className="h-3.5 w-3.5 accent-[#007185]"
+        {modalTab === 'manage' ? (
+          <div className="overflow-y-auto p-5">
+            <CustomRsvpManager
+              families={customLateFamilies}
+              loading={loading}
+              onEditFamilyName={onEditFamilyName}
+              onEditMemberName={onEditMemberName}
+              onDeleteFamilyMembers={onDeleteFamilyMembers}
+              onDeleteSingleMember={onDeleteSingleMember}
+              onSelectTable={(tid) => {
+                onSelectTable?.(tid);
+                onClose();
+              }}
+              compact
             />
-            <span>Prefers warm table (also avoids cold draught zones)</span>
-          </label>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4 overflow-y-auto p-5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#EAEDED] bg-[#F7FAFA] px-3 py-2 text-[11px] text-[#565959]">
+              <span>
+                Available seats:{' '}
+                <strong className="text-[#0F1111]">
+                  {remainingSeats} / {totalCapacity}
+                </strong>
+              </span>
+              <span>
+                Available wheelchair slots:{' '}
+                <strong className="text-[#0F1111]">
+                  {remainingWheelchairSlots} / {totalWheelchairSlots}
+                </strong>
+              </span>
+            </div>
 
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label className="font-semibold text-[#0F1111]" htmlFor="avoid-family-filter">
-                Keep Apart From Existing Families (optional)
-              </label>
-              {avoidFamilyIds.length > 0 && (
-                <span className="text-[11px] font-semibold text-[#007185]">
-                  {avoidFamilyIds.length} selected
+            {formError && (
+              <div className="rounded-md border border-[#B12704]/40 bg-[#FDF3F2] px-3 py-2 text-[#B12704]">
+                {formError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-family-name">
+                  Family Name *
+                </label>
+                <input
+                  id="new-family-name"
+                  type="text"
+                  maxLength={80}
+                  value={familyName}
+                  onChange={(e) => setFamilyName(e.target.value)}
+                  placeholder="e.g. Malhotra Cousins"
+                  className="w-full rounded-md border border-[#888C8C] px-3 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-family-side">
+                  Wedding Side
+                </label>
+                <select
+                  id="new-family-side"
+                  value={side}
+                  onChange={(e) => setSide(e.target.value)}
+                  className="w-full rounded-md border border-[#888C8C] bg-white px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                >
+                  <option value="bride">Bride</option>
+                  <option value="groom">Groom</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-guest-count">
+                  Guests
+                </label>
+                <input
+                  id="new-guest-count"
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={guestCount}
+                  onChange={(e) => handleGuestCountChange(e.target.value)}
+                  className="w-full rounded-md border border-[#888C8C] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-elder-count">
+                  Elders
+                </label>
+                <input
+                  id="new-elder-count"
+                  type="number"
+                  min={0}
+                  max={guestCount}
+                  value={elderCount}
+                  onChange={(e) => handleElderCountChange(e.target.value)}
+                  className="w-full rounded-md border border-[#888C8C] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-wc-count">
+                  Wheelchairs
+                </label>
+                <input
+                  id="new-wc-count"
+                  type="number"
+                  min={0}
+                  max={guestCount}
+                  value={wheelchairCount}
+                  onChange={(e) => handleWheelchairCountChange(e.target.value)}
+                  className="w-full rounded-md border border-[#888C8C] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Individual Family Member Names */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="font-semibold text-[#0F1111]">
+                  Individual Member Names ({members.length})
                 </span>
-              )}
-            </div>
-            <input
-              id="avoid-family-filter"
-              type="text"
-              value={familyFilter}
-              onChange={(e) => setFamilyFilter(e.target.value)}
-              placeholder="Filter families by name or ID (e.g. Sharma, FAM_003)"
-              className="mb-2 w-full rounded-md border border-[#D5D9D9] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:outline-none"
-            />
-            <div className="max-h-36 divide-y divide-[#EAEDED] overflow-y-auto rounded-md border border-[#D5D9D9]">
-              {filteredFamilies.length === 0 ? (
-                <p className="p-2.5 text-center text-[11px] text-[#565959]">No matching families.</p>
-              ) : (
-                filteredFamilies.map((fam) => {
-                  const checked = avoidFamilyIds.includes(fam.family_id);
-                  return (
-                    <label
-                      key={fam.family_id}
-                      className="flex cursor-pointer items-center justify-between px-3 py-1.5 hover:bg-[#F7FAFA]"
-                    >
-                      <span className="flex items-center gap-2 text-[11px] text-[#0F1111]">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleAvoidFamily(fam.family_id)}
-                          className="h-3.5 w-3.5 accent-[#007185]"
-                        />
-                        <span>{fam.family_name}</span>
-                      </span>
-                      <span className="text-[10px] text-[#565959]">{fam.family_id}</span>
-                    </label>
-                  );
-                })
-              )}
-            </div>
-          </div>
+                <span className="text-[11px] text-[#565959]">
+                  Leave blank to auto-name from family
+                </span>
+              </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-[#EAEDED] pt-3">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="rounded-md border border-[#D5D9D9] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0F1111] hover:bg-[#F7FAFA]"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:opacity-60"
-            >
-              {loading ? 'Re-solving...' : 'Seat Late Family'}
-            </button>
-          </div>
-        </form>
+              <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-md border border-[#D5D9D9] bg-[#FAFAFA] p-2.5">
+                {members.map((member, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-wrap items-center gap-2 rounded border border-[#EAEDED] bg-white px-2.5 py-1.5"
+                  >
+                    <span className="w-5 shrink-0 text-[11px] font-semibold text-[#565959]">
+                      {idx + 1}.
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={member.name}
+                      onChange={(e) => updateMember(idx, { name: e.target.value })}
+                      placeholder={`Member ${idx + 1} name (e.g. Dada Rajendra)`}
+                      className="min-w-[140px] flex-1 rounded border border-[#D5D9D9] px-2 py-1 text-xs text-[#0F1111] focus:border-[#007185] focus:outline-none"
+                    />
+                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[#0F1111]">
+                      <input
+                        type="checkbox"
+                        checked={member.is_elder}
+                        onChange={(e) => updateMember(idx, { is_elder: e.target.checked })}
+                        className="h-3.5 w-3.5 accent-[#007185]"
+                      />
+                      <span>Elder</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[#0F1111]">
+                      <input
+                        type="checkbox"
+                        checked={member.requires_wheelchair}
+                        onChange={(e) =>
+                          updateMember(idx, { requires_wheelchair: e.target.checked })
+                        }
+                        className="h-3.5 w-3.5 accent-[#007185]"
+                      />
+                      <span>Wheelchair</span>
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-[#0F1111]">
+              <input
+                type="checkbox"
+                checked={prefersWarm}
+                onChange={(e) => setPrefersWarm(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[#007185]"
+              />
+              <span>Prefers warm table (also avoids cold draught zones)</span>
+            </label>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="font-semibold text-[#0F1111]" htmlFor="avoid-family-filter">
+                  Keep Apart From Existing Families (optional)
+                </label>
+                {avoidFamilyIds.length > 0 && (
+                  <span className="text-[11px] font-semibold text-[#007185]">
+                    {avoidFamilyIds.length} selected
+                  </span>
+                )}
+              </div>
+              <input
+                id="avoid-family-filter"
+                type="text"
+                value={familyFilter}
+                onChange={(e) => setFamilyFilter(e.target.value)}
+                placeholder="Filter families by name or ID (e.g. Sharma, FAM_003)"
+                className="mb-2 w-full rounded-md border border-[#D5D9D9] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:outline-none"
+              />
+              <div className="max-h-32 divide-y divide-[#EAEDED] overflow-y-auto rounded-md border border-[#D5D9D9]">
+                {filteredFamilies.length === 0 ? (
+                  <p className="p-2.5 text-center text-[11px] text-[#565959]">No matching families.</p>
+                ) : (
+                  filteredFamilies.map((fam) => {
+                    const checked = avoidFamilyIds.includes(fam.family_id);
+                    return (
+                      <label
+                        key={fam.family_id}
+                        className="flex cursor-pointer items-center justify-between px-3 py-1.5 hover:bg-[#F7FAFA]"
+                      >
+                        <span className="flex items-center gap-2 text-[11px] text-[#0F1111]">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleAvoidFamily(fam.family_id)}
+                            className="h-3.5 w-3.5 accent-[#007185]"
+                          />
+                          <span>{fam.family_name}</span>
+                        </span>
+                        <span className="text-[10px] text-[#565959]">{fam.family_id}</span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-[#EAEDED] pt-3">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={loading}
+                className="rounded-md border border-[#D5D9D9] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0F1111] hover:bg-[#F7FAFA]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:opacity-60"
+              >
+                {loading ? 'Re-solving...' : 'Seat Late Family'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );
