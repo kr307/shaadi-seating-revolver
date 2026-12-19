@@ -6,6 +6,7 @@ import Floorplan2D from './components/Floorplan2D';
 import LateRsvpModal from './components/LateRsvpModal';
 import RulesView from './components/RulesView';
 import TableDirectory from './components/TableDirectory';
+import OnboardingTour from './components/OnboardingTour';
 import TableInspector from './components/TableInspector';
 
 const LOCAL_PLAN_STORAGE_PREFIX = 'shaadi_plan_';
@@ -472,6 +473,7 @@ export default function App() {
             {solution?.planId && (
               <button
                 type="button"
+                data-tour="share-btn"
                 onClick={handleCopyShareLink}
                 disabled={loading}
                 className="inline-flex items-center gap-1.5 rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
@@ -503,6 +505,7 @@ export default function App() {
 
             <button
               type="button"
+              data-tour="custom-rsvp-btn"
               onClick={() => setModalOpen(true)}
               disabled={loading || !solution?.assignments}
               className="inline-flex items-center gap-1 rounded-md border border-slate-400 bg-[#37475A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#485769] disabled:cursor-not-allowed disabled:opacity-50"
@@ -513,6 +516,7 @@ export default function App() {
 
             <button
               type="button"
+              data-tour="late-rsvp-btn"
               onClick={handleSimulatePresetLateRsvp}
               disabled={loading || presetApplied}
               className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:cursor-not-allowed disabled:opacity-60"
@@ -566,7 +570,7 @@ export default function App() {
 
       <main className="mx-auto max-w-[1320px] space-y-4 px-4 py-5 sm:px-6">
         {/* Single-Line Clean Summary Bar */}
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#D5D9D9] bg-white px-4 py-3 text-xs">
+        <section data-tour="summary-bar" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#D5D9D9] bg-white px-4 py-3 text-xs">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <span>
               Seated:{' '}
@@ -752,7 +756,7 @@ export default function App() {
             }}
           />
         ) : (
-          <section className="grid gap-5 lg:grid-cols-12">
+          <section data-tour="floorplan" className="grid gap-5 lg:grid-cols-12">
             <div className="lg:col-span-8">
               {activeTab === 'tables' ? (
                 <TableDirectory
@@ -795,6 +799,8 @@ export default function App() {
           </section>
         )}
       </main>
+
+      <OnboardingTour />
 
       <LateRsvpModal
         isOpen={modalOpen}

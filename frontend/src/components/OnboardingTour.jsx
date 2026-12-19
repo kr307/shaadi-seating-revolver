@@ -3,12 +3,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
-  Cpu,
-  FileSpreadsheet,
+  Link2,
   Map,
   ShieldCheck,
   Sparkles,
   UserPlus,
+  Users,
   X,
 } from "lucide-react";
 
@@ -19,80 +19,80 @@ const DEFAULT_STEPS = [
     id: "welcome",
     selector: null,
     badge: "30-Second Judge Walkthrough",
-    title: "Welcome to Shaadi Seating Revolver",
+    title: "Welcome to Shaadi Seating Planner",
     description:
-      "An AWS serverless constraint solver built for chaotic Indian wedding seating—balancing 400+ guests, family clusters, elders, wheelchairs, warm tables, and family feuds with zero hard violations.",
+      "An AWS serverless constraint solver built for chaotic Indian wedding seating—placing 400+ guests across 45 tables while respecting family clusters, elders, wheelchairs, thermal zones, and family feuds.",
     highlights: [
       "Zero split families & zero keep-apart conflicts",
       "Minimal-churn re-solving when surprise RSVPs arrive",
-      "Persistent shareable plans stored in DynamoDB",
+      "Shareable seating plans persisted in DynamoDB",
     ],
     Icon: Sparkles,
   },
   {
-    id: "floorplan",
-    selector: '[data-tour="floorplan"]',
-    badge: "Step 1 · Venue Intelligence",
-    title: "Thermal Zones & Accessibility Map",
+    id: "summary",
+    selector: '[data-tour="summary-bar"]',
+    badge: "Step 1 · Live Audit & Search",
+    title: "Real-Time Metrics & Instant Lookup",
     description:
-      "Every table encodes real venue physics: warm vs. AC-draught zones, wheelchair capacity limits, and distance to the stage. Click any table to inspect seated families and active rules.",
+      "Track total seated guests, warm-table preferences satisfied, and hard rule conflicts at a glance—or search any guest, family name, table ID (like T01), or 'wheelchair' to highlight matches.",
     highlights: [
-      "Elders & warm-preference guests avoid AC draught zones",
-      "Wheelchair guests only go to accessible tables within limits",
+      "Verifies 0 hard violations on every cloud solve",
+      "Tracks exact guests moved after any late RSVP",
     ],
-    Icon: Map,
+    Icon: ShieldCheck,
   },
   {
-    id: "generate",
-    selector: '[data-tour="generate-btn"]',
-    badge: "Step 2 · Serverless Orchestration",
-    title: "One-Click Cloud Constraint Solve",
+    id: "floorplan",
+    selector: '[data-tour="floorplan"]',
+    badge: "Step 2 · Venue Intelligence",
+    title: "Tables, Thermal Zones & Inspector",
     description:
-      "Triggers API Gateway → ShaadiTriggerLambda → AWS Step Functions → ShaadiSolverLambda, then persists the verified floorplan to DynamoDB with instant audit metrics.",
+      "Filter by Warm, Moderate, Breeze, or Wheelchair-accessible tables, or switch to Floorplan Map to inspect spatial zones. Click any table to view its seated families and active rules.",
     highlights: [
-      "Pre-flight capacity & wheelchair guards before solving",
-      "Supports full 400-guest demos or starting from an Empty Hall",
+      "Elders & warm-preference guests stay out of AC breeze zones",
+      "Wheelchair guests strictly stay within accessible table limits",
     ],
-    Icon: Cpu,
+    Icon: Map,
   },
   {
     id: "late-rsvp",
     selector: '[data-tour="late-rsvp-btn"]',
     badge: "Step 3 · Minimal-Churn Engine",
-    title: "Handle Last-Minute RSVPs Without Chaos",
+    title: "Simulate a Last-Minute RSVP (+6 Chawla)",
     description:
-      "Add a surprise family with named members, wheelchair/elder flags, preferred table, and keep-apart rules. The solver anchors existing guests so barely anyone has to move seats.",
+      "Click here to seat a surprise 6-member family (including elders & wheelchair needs) via AWS Step Functions without scrambling the hall—nearly all 400 original guests stay in their exact seats.",
     highlights: [
-      "Shows exact churn diff (who moved and why)",
-      "Supports chained late RSVPs without splitting earlier families",
+      "Displays an expandable churn diff showing who moved and where",
+      "Automatically jumps to the table hosting the new family",
     ],
     Icon: UserPlus,
   },
   {
-    id: "scan",
-    selector: '[data-tour="scan-btn"]',
-    badge: "Step 4 · Multi-Format Ingestion",
-    title: "Import CSV, Excel (.xlsx) & Printed Photos",
+    id: "custom-rsvp",
+    selector: '[data-tour="custom-rsvp-btn"]',
+    badge: "Step 4 · Custom Families & Constraints",
+    title: "Add Any Custom Family & Feuds",
     description:
-      "Upload any wedding spreadsheet—or snap a photo of a printed guest list via browser OCR. ShaadiScanLambda auto-maps columns, builds family groups, and extracts keep-apart rules.",
+      "Create your own late-RSVP family with specific guest counts, wheelchair needs, warm-table preferences, and families to keep apart—all validated pre-flight before solving.",
     highlights: [
-      "Includes a 1-click sample 18-guest wedding CSV",
-      "Preview summary & warnings before solving",
+      "Supports chained late RSVPs without splitting prior families",
+      "Pre-flight guards catch seat or wheelchair overflows early",
     ],
-    Icon: FileSpreadsheet,
+    Icon: Users,
   },
   {
-    id: "rules",
-    selector: '[data-tour="rules-tab"]',
-    badge: "Step 5 · Audit & Share",
-    title: "Transparent Constraints & Shareable Links",
+    id: "rules-and-share",
+    selector: '[data-tour="share-btn"]',
+    badge: "Step 5 · Share & Audit",
+    title: "Shareable AWS Links & Conflict Audit",
     description:
-      "Inspect every keep-together group, keep-apart conflict, and table assignment. Every generated plan gets a persistent planId you can reload or share directly with co-planners.",
+      "Every solve saves to DynamoDB with a unique planId in the URL. Copy the shareable link to reload the exact plan anywhere, or open the Rules & Conflicts tab to inspect every keep-apart pair.",
     highlights: [
-      "0 hard violations verified on every solve",
-      "Ready to explore—replay this tour anytime from the bottom-right button",
+      "Backed by API Gateway, Step Functions, Lambda & DynamoDB",
+      "Replay this walkthrough anytime using the Quick Tour button",
     ],
-    Icon: ShieldCheck,
+    Icon: Link2,
   },
 ];
 
@@ -115,7 +115,7 @@ export default function OnboardingTour({
     if (!autoStart) return;
     try {
       if (!window.localStorage.getItem(STORAGE_KEY)) {
-        const timer = window.setTimeout(() => setIsOpen(true), 450);
+        const timer = window.setTimeout(() => setIsOpen(true), 500);
         return () => window.clearTimeout(timer);
       }
     } catch {
@@ -256,15 +256,15 @@ export default function OnboardingTour({
 
   return (
     <>
-      {/* Compact floating replay button for judges */}
+      {/* Floating replay button matching the AWS header theme */}
       {showFloatingTrigger && !isOpen && (
         <button
           type="button"
           onClick={startTour}
           aria-label="Open interactive tour"
-          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2.5 text-sm font-semibold text-amber-300 shadow-lg ring-1 ring-amber-400/40 transition hover:-translate-y-0.5 hover:bg-slate-800 hover:shadow-xl focus:outline-none focus:ring-2 focus:ring-amber-400"
+          className="fixed right-5 bottom-5 z-40 inline-flex items-center gap-2 rounded-full border border-[#FF9900]/50 bg-[#232F3E] px-4 py-2.5 text-xs font-bold text-white shadow-lg transition hover:-translate-y-0.5 hover:bg-[#37475A] hover:shadow-xl focus:ring-2 focus:ring-[#FF9900] focus:outline-none"
         >
-          <Compass className="h-4 w-4" />
+          <Compass className="h-4 w-4 text-[#FF9900]" />
           <span>Quick Tour</span>
         </button>
       )}
@@ -289,7 +289,7 @@ export default function OnboardingTour({
           {/* Spotlight cutout ring when target element exists */}
           {targetRect && (
             <div
-              className="pointer-events-none fixed rounded-xl ring-2 ring-amber-400 transition-all duration-300 ease-out"
+              className="pointer-events-none fixed rounded-lg ring-2 ring-[#FF9900] transition-all duration-300 ease-out"
               style={{
                 top: `${Math.max(4, targetRect.top - 6)}px`,
                 left: `${Math.max(4, targetRect.left - 6)}px`,
@@ -302,13 +302,13 @@ export default function OnboardingTour({
 
           {/* Tour Card */}
           <div
-            className="fixed z-50 w-[min(400px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-amber-200/80 bg-white text-slate-900 shadow-2xl transition-all duration-300"
+            className="fixed z-50 w-[min(400px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[#D5D9D9] bg-white text-[#0F1111] shadow-2xl transition-all duration-300"
             style={getCardStyle()}
           >
             {/* Top progress bar */}
-            <div className="h-1.5 w-full bg-amber-100">
+            <div className="h-1.5 w-full bg-[#EAEDED]">
               <div
-                className="h-full bg-gradient-to-r from-rose-600 via-amber-500 to-amber-400 transition-all duration-300"
+                className="h-full bg-[#FF9900] transition-all duration-300"
                 style={{ width: `${((stepIndex + 1) / steps.length) * 100}%` }}
               />
             </div>
@@ -316,15 +316,15 @@ export default function OnboardingTour({
             <div className="p-5">
               {/* Header row */}
               <div className="flex items-start justify-between gap-3">
-                <div className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900 ring-1 ring-amber-200">
-                  <StepIcon className="h-3.5 w-3.5 text-rose-600" />
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#FF9900]/40 bg-[#FFF8F3] px-3 py-1 text-[11px] font-semibold text-[#C45500]">
+                  <StepIcon className="h-3.5 w-3.5 text-[#FF9900]" />
                   <span>{currentStep.badge}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => closeTour(true)}
                   aria-label="Close tour"
-                  className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                  className="rounded-md p-1 text-[#565959] transition hover:bg-[#F3F4F6] hover:text-[#0F1111]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -333,20 +333,20 @@ export default function OnboardingTour({
               {/* Title & Description */}
               <h3
                 id="shaadi-tour-title"
-                className="mt-3 text-lg font-bold tracking-tight text-slate-900"
+                className="mt-3 text-base font-bold tracking-tight text-[#0F1111]"
               >
                 {currentStep.title}
               </h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+              <p className="mt-1.5 text-xs leading-relaxed text-[#565959]">
                 {currentStep.description}
               </p>
 
               {/* Key Highlights */}
               {Array.isArray(currentStep.highlights) && currentStep.highlights.length > 0 && (
-                <ul className="mt-3 space-y-1.5 rounded-xl bg-slate-50 p-3 text-xs text-slate-700 ring-1 ring-slate-200/70">
+                <ul className="mt-3 space-y-1.5 rounded-lg border border-[#D5D9D9] bg-[#F7FAFA] p-3 text-xs text-[#0F1111]">
                   {currentStep.highlights.map((item) => (
                     <li key={item} className="flex items-start gap-2">
-                      <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#007185]" />
                       <span>{item}</span>
                     </li>
                   ))}
@@ -364,8 +364,8 @@ export default function OnboardingTour({
                       aria-label={`Go to step ${idx + 1}`}
                       className={`h-2 rounded-full transition-all ${
                         idx === stepIndex
-                          ? "w-5 bg-rose-600"
-                          : "w-2 bg-slate-300 hover:bg-slate-400"
+                          ? "w-5 bg-[#232F3E]"
+                          : "w-2 bg-[#D5D9D9] hover:bg-[#888C8C]"
                       }`}
                     />
                   ))}
@@ -376,7 +376,7 @@ export default function OnboardingTour({
                     <button
                       type="button"
                       onClick={prevStep}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#D5D9D9] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F1111] transition hover:bg-[#F7FAFA]"
                     >
                       <ChevronLeft className="h-3.5 w-3.5" />
                       Back
@@ -385,7 +385,7 @@ export default function OnboardingTour({
                     <button
                       type="button"
                       onClick={() => closeTour(true)}
-                      className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:text-slate-800"
+                      className="rounded-md px-2.5 py-1.5 text-xs font-medium text-[#565959] transition hover:text-[#0F1111]"
                     >
                       Skip
                     </button>
@@ -394,7 +394,7 @@ export default function OnboardingTour({
                   <button
                     type="button"
                     onClick={nextStep}
-                    className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-rose-600 to-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                    className="inline-flex items-center gap-1 rounded-md bg-[#FF9900] px-3.5 py-1.5 text-xs font-bold text-[#0F1111] shadow-sm transition hover:bg-[#F3A847]"
                   >
                     <span>{isLast ? "Start Exploring" : "Next"}</span>
                     {!isLast && <ChevronRight className="h-3.5 w-3.5" />}
