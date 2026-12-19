@@ -77,6 +77,8 @@ def _validate_request(payload: dict[str, Any]) -> dict[str, Any] | None:
             "code": "INVALID_PREVIOUS_ASSIGNMENTS",
         }
 
+    valid_table_ids = {t.get("table_id") for t in tables if isinstance(t, dict) and t.get("table_id")}
+
     # Validate custom new_family fields if provided
     new_family = payload.get("new_family")
     incoming_count = 0
@@ -102,12 +104,57 @@ def _validate_request(payload: dict[str, Any]) -> dict[str, Any] | None:
                 "code": "INVALID_NEW_FAMILY",
             }
 
-        guest_count, err = _parse_strict_int(new_family.get("guest_count"), "new_family.guest_count")
-        if err or guest_count is None or guest_count < 1:
-            return {
-                "error": err or "'new_family.guest_count' must be at least 1",
-                "code": "INVALID_NEW_FAMILY",
-            }
+        raw_members = new_family.get("members")
+        if raw_members is not None:
+            if not isinstance(raw_members, list):
+                return {
+                    "error": "'new_family.members' must be a list of member objects or names",
+                    "code": "INVALID_NEW_FAMILY",
+                }
+            for idx, m in enumerate(raw_members):
+                if isinstance(m, str):
+                    if len(m.strip()) > 80:
+                        return {
+                            "error": f"'new_family.members[{idx}]' must be 80 characters or fewer",
+                            "code": "INVALID_NEW_FAMILY",
+                        }
+                elif isinstance(m, dict):
+                    m_name = m.get("name")
+                    if m_name is not None and (not isinstance(m_name, str) or len(m_name.strip()) > 80):
+                        return {
+                            "error": f"'new_family.members[{idx}].name' must be a string of 80 characters or fewer",
+                            "code": "INVALID_NEW_FAMILY",
+                        }
+                    for bkey in ("is_elder", "requires_wheelchair", "prefers_warm_table", "prefers_near_stage", "avoid_draught"):
+                        if bkey in m and m[bkey] is not None and not isinstance(m[bkey], bool):
+                            return {
+                                "error": f"'new_family.members[{idx}].{bkey}' must be a boolean",
+                                "code": "INVALID_NEW_FAMILY",
+                            }
+                else:
+                    return {
+                        "error": f"'new_family.members[{idx}]' must be a member object or string",
+                        "code": "INVALID_NEW_FAMILY",
+                    }
+
+        use_members = isinstance(raw_members, list) and len(raw_members) > 0
+
+        if use_members:
+            guest_count = len(raw_members)
+            if new_family.get("guest_count") is not None:
+                parsed_gc, err = _parse_strict_int(new_family.get("guest_count"), "new_family.guest_count")
+                if err or parsed_gc is None or parsed_gc < 1:
+                    return {
+                        "error": err or "'new_family.guest_count' must be at least 1",
+                        "code": "INVALID_NEW_FAMILY",
+                    }
+        else:
+            guest_count, err = _parse_strict_int(new_family.get("guest_count"), "new_family.guest_count")
+            if err or guest_count is None or guest_count < 1:
+                return {
+                    "error": err or "'new_family.guest_count' must be at least 1",
+                    "code": "INVALID_NEW_FAMILY",
+                }
 
         elder_count, err = _parse_strict_int(new_family.get("elder_count", 0), "new_family.elder_count")
         if err or elder_count is None or elder_count < 0 or elder_count > guest_count:
@@ -127,6 +174,20 @@ def _validate_request(payload: dict[str, Any]) -> dict[str, Any] | None:
                 "code": "INVALID_NEW_FAMILY",
             }
 
+        preferred_table_id = new_family.get("preferred_table_id")
+        if preferred_table_id is not None:
+            if not isinstance(preferred_table_id, str):
+                return {
+                    "error": "'new_family.preferred_table_id' must be a string",
+                    "code": "INVALID_NEW_FAMILY",
+                }
+            cleaned_pref = preferred_table_id.strip()
+            if cleaned_pref and cleaned_pref not in valid_table_ids:
+                return {
+                    "error": f"Preferred table '{cleaned_pref}' does not exist in this venue.",
+                    "code": "INVALID_PREFERRED_TABLE",
+                }
+
         avoid_ids = new_family.get("avoid_family_ids")
         if avoid_ids is not None and (
             not isinstance(avoid_ids, list) or not all(isinstance(x, str) for x in avoid_ids)
@@ -138,7 +199,17 @@ def _validate_request(payload: dict[str, Any]) -> dict[str, Any] | None:
 
         if action == "late_rsvp":
             incoming_count = guest_count
-            incoming_wc = wheelchair_count
+            has_member_wc = use_members and any(
+                isinstance(m, dict) and "requires_wheelchair" in m for m in raw_members
+            )
+            if has_member_wc:
+                incoming_wc = sum(
+                    1
+                    for i, m in enumerate(raw_members)
+                    if (bool(m.get("requires_wheelchair", False)) if isinstance(m, dict) else i < wheelchair_count)
+                )
+            else:
+                incoming_wc = wheelchair_count
 
     # Compute current occupancy & venue physical limits
     total_capacity = sum(int(t.get("capacity", 0)) for t in tables if isinstance(t, dict))
@@ -215,6 +286,20 @@ def _validate_request(payload: dict[str, Any]) -> dict[str, Any] | None:
                 "remaining_wheelchair_slots": remaining_wc,
             },
         }
+    if action == "solve" and current_wc > total_wc_slots:
+        return {
+            "error": (
+                f"Not enough wheelchair-accessible slots: {current_wc} guests require wheelchair "
+                f"access, but the venue only has {total_wc_slots} slots."
+            ),
+            "code": "WHEELCHAIR_CAPACITY_EXCEEDED",
+            "details": {
+                "total_wheelchair_slots": total_wc_slots,
+                "currently_used": current_wc,
+                "requested_additional": 0,
+                "remaining_wheelchair_slots": remaining_wc,
+            },
+        }
 
     return None
 
@@ -239,7 +324,7 @@ def lambda_handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any
             return _json_response(400, validation_error)
 
         if not payload.get("planId"):
-            event_id = payload.get("dataset", {}).get("event", {}).get("event_id", "plan")
+            event_id = (payload.get("dataset", {}).get("event") or {}).get("event_id", "plan")
             payload["planId"] = f"{event_id}-{uuid.uuid4().hex[:8]}"
 
         exec_resp = sfn.start_execution(
