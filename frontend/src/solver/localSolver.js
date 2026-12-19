@@ -88,11 +88,20 @@ function scoreUnitPlacement(unitGuests, table, weights, currentOccupied = 0) {
   const unitWc = unitGuests.filter((g) => g.requires_wheelchair).length;
   if (unitWc === 0 && table.wheelchair_accessible) score -= 4;
 
+  if (table.preferred_table_id && unitGuests.some((g) => g.preferred_table_id === table.table_id)) {
+    score += 500;
+  } else if (unitGuests.some((g) => g.preferred_table_id === table.table_id)) {
+    score += 500;
+  }
+
   const cap = Math.max(1, table.capacity || 10);
   const after = currentOccupied + unitGuests.length;
   if (after === cap) score += 2;
 
-  if (table.near_stage && hasElderOrVip) score += 18;
+  const wantsStage = unitGuests.some((g) => g.prefers_near_stage);
+  if (table.near_stage && (hasElderOrVip || wantsStage)) {
+    score += wantsStage ? 35 : 18;
+  }
   score += table.warmth_score * (warmPrefs > 0 ? 1.5 : 0.3);
 
   return score;
@@ -131,8 +140,17 @@ function buildAtomicUnits(guests, keepTogetherGroups) {
       const wc = u.guests.filter((g) => g.requires_wheelchair).length;
       const draught = u.guests.filter((g) => g.avoid_draught).length;
       const warm = u.guests.filter((g) => g.prefers_warm_table).length;
+      const hasPrefTable = u.guests.some((g) => Boolean(g.preferred_table_id)) ? 1 : 0;
       const warmRatio = warm / u.guests.length;
-      return wc * 1000 + draught * 150 + warmRatio * 120 + warm * 15 + u.guests.length * 10;
+      return (
+        hasPrefTable * 200000 +
+        (wc > 0 ? 100000 : 0) +
+        wc * 1000 +
+        draught * 150 +
+        warmRatio * 120 +
+        warm * 15 +
+        u.guests.length * 10
+      );
     };
     return rank(b) - rank(a);
   });
@@ -141,7 +159,7 @@ function buildAtomicUnits(guests, keepTogetherGroups) {
 }
 
 function nextGuestNumber(dataset, previousAssignments = null) {
-  let maxNum = 400;
+  let maxNum = 0;
   const allIds = dataset.guests.map((g) => g.guest_id);
   for (const pg of dataset.simulated_late_rsvp?.guests || []) {
     allIds.push(pg.guest_id);
@@ -429,6 +447,166 @@ export function auditSolution(dataset, assignments, previousAssignments = null, 
   };
 }
 
+function relocateGuestToSeat(guest, tables, assignments, guestMap, apartLookup, groupedIds = new Set()) {
+  // First try direct open seat
+  const direct = tables
+    .filter((t) => canPlaceUnitAtTable([guest], t, assignments[t.table_id], guestMap, apartLookup))
+    .sort((a, b) => b.warmth_score - a.warmth_score)[0];
+  if (direct) {
+    assignments[direct.table_id].push(guest.guest_id);
+    return true;
+  }
+
+  // BFS augmenting path (up to 3 hops) moving non-grouped residents first, then any valid resident
+  const tableById = new Map(tables.map((t) => [t.table_id, t]));
+  for (const allowGrouped of [false, true]) {
+    const queue = [];
+    const visitedTables = new Set();
+
+    for (const table of tables) {
+      if (guest.avoid_draught && table.warmth_tier === 'draughty') continue;
+      if (guest.requires_wheelchair && !table.wheelchair_accessible) continue;
+      const gids = assignments[table.table_id];
+      if (gids.length < table.capacity) continue;
+
+      for (const residentId of gids) {
+        if (!allowGrouped && groupedIds.has(residentId)) continue;
+        const resident = guestMap.get(residentId);
+        if (!resident) continue;
+        const withoutResident = gids.filter((id) => id !== residentId);
+        if (!canPlaceUnitAtTable([guest], table, withoutResident, guestMap, apartLookup)) continue;
+
+        queue.push({
+          displaced: resident,
+          fromTableId: table.table_id,
+          steps: [{ guestId: guest.guest_id, fromTableId: null, toTableId: table.table_id, evictId: residentId }],
+        });
+        visitedTables.add(`${table.table_id}::${residentId}`);
+      }
+    }
+
+    while (queue.length > 0) {
+      const node = queue.shift();
+      const destDirect = tables.find(
+        (t) =>
+          t.table_id !== node.fromTableId &&
+          canPlaceUnitAtTable([node.displaced], t, assignments[t.table_id], guestMap, apartLookup)
+      );
+      if (destDirect) {
+        // Apply augmenting chain in reverse / order
+        for (const step of node.steps) {
+          if (step.fromTableId) {
+            assignments[step.fromTableId] = assignments[step.fromTableId].filter((id) => id !== step.guestId);
+          }
+          if (step.evictId) {
+            assignments[step.toTableId] = assignments[step.toTableId].filter((id) => id !== step.evictId);
+          }
+          assignments[step.toTableId].push(step.guestId);
+        }
+        assignments[node.fromTableId] = assignments[node.fromTableId].filter((id) => id !== node.displaced.guest_id);
+        assignments[destDirect.table_id].push(node.displaced.guest_id);
+        return true;
+      }
+
+      if (node.steps.length >= 3) continue;
+
+      for (const nextTable of tables) {
+        if (nextTable.table_id === node.fromTableId) continue;
+        if (node.displaced.avoid_draught && nextTable.warmth_tier === 'draughty') continue;
+        if (node.displaced.requires_wheelchair && !nextTable.wheelchair_accessible) continue;
+        const nextGids = assignments[nextTable.table_id];
+        if (nextGids.length < nextTable.capacity) continue;
+
+        for (const res2Id of nextGids) {
+          if (!allowGrouped && groupedIds.has(res2Id)) continue;
+          const visitKey = `${nextTable.table_id}::${res2Id}`;
+          if (visitedTables.has(visitKey)) continue;
+          if (node.steps.some((s) => s.guestId === res2Id || s.evictId === res2Id)) continue;
+          const res2 = guestMap.get(res2Id);
+          if (!res2) continue;
+          const withoutRes2 = nextGids.filter((id) => id !== res2Id);
+          if (!canPlaceUnitAtTable([node.displaced], nextTable, withoutRes2, guestMap, apartLookup)) continue;
+
+          visitedTables.add(visitKey);
+          queue.push({
+            displaced: res2,
+            fromTableId: nextTable.table_id,
+            steps: [
+              ...node.steps,
+              { guestId: node.displaced.guest_id, fromTableId: node.fromTableId, toTableId: nextTable.table_id, evictId: res2Id },
+            ],
+          });
+        }
+      }
+    }
+    void tableById;
+  }
+  return false;
+}
+
+function optimizeWarmSwaps(assignments, tables, guestMap, keepTogetherGroups, apartLookup) {
+  const guestToUnit = new Map();
+  for (const grp of keepTogetherGroups) {
+    const present = grp.guest_ids.filter((gid) => guestMap.has(gid));
+    for (const gid of present) guestToUnit.set(gid, present);
+  }
+  for (const gid of guestMap.keys()) {
+    if (!guestToUnit.has(gid)) guestToUnit.set(gid, [gid]);
+  }
+
+  const warmTables = tables.filter((t) => t.warmth_tier === 'warm');
+  const otherTables = tables.filter((t) => t.warmth_tier !== 'warm');
+
+  const tableUnits = (tid) => {
+    const seen = new Set();
+    const res = [];
+    const current = assignments[tid] || [];
+    for (const gid of current) {
+      if (seen.has(gid)) continue;
+      const unit = (guestToUnit.get(gid) || [gid]).filter((u) => current.includes(u));
+      for (const u of unit) seen.add(u);
+      res.push(unit);
+    }
+    return res;
+  };
+
+  let improved = true;
+  let passes = 0;
+  while (improved && passes < 6) {
+    improved = false;
+    passes += 1;
+    for (const wt of warmTables) {
+      for (const ot of otherTables) {
+        for (const uWarm of tableUnits(wt.table_id)) {
+          if (uWarm.some((gid) => guestMap.get(gid)?.preferred_table_id === wt.table_id)) continue;
+          const warmInU1 = uWarm.filter((gid) => guestMap.get(gid)?.prefers_warm_table).length;
+          for (const uOther of tableUnits(ot.table_id)) {
+            if (uOther.some((gid) => guestMap.get(gid)?.preferred_table_id === ot.table_id)) continue;
+            const warmInU2 = uOther.filter((gid) => guestMap.get(gid)?.prefers_warm_table).length;
+            if (warmInU2 <= warmInU1) continue;
+
+            const remWarm = assignments[wt.table_id].filter((gid) => !uWarm.includes(gid));
+            const remOther = assignments[ot.table_id].filter((gid) => !uOther.includes(gid));
+            const uWarmObjs = uWarm.map((gid) => guestMap.get(gid)).filter(Boolean);
+            const uOtherObjs = uOther.map((gid) => guestMap.get(gid)).filter(Boolean);
+
+            if (
+              canPlaceUnitAtTable(uOtherObjs, wt, remWarm, guestMap, apartLookup) &&
+              canPlaceUnitAtTable(uWarmObjs, ot, remOther, guestMap, apartLookup)
+            ) {
+              assignments[wt.table_id] = [...remWarm, ...uOther];
+              assignments[ot.table_id] = [...remOther, ...uWarm];
+              improved = true;
+              break;
+            }
+          }
+          if (improved) break;
+        }
+      }
+    }
+  }
+}
+
 export function solveInitialLocal(dataset) {
   const guests = dataset.guests;
   const guestMap = buildGuestMap(guests);
@@ -439,6 +617,10 @@ export function solveInitialLocal(dataset) {
   for (const t of dataset.tables) assignments[t.table_id] = [];
 
   const units = buildAtomicUnits(guests, dataset.constraints.keep_together_groups);
+  const groupedIds = new Set(
+    (dataset.constraints.keep_together_groups || []).flatMap((grp) => grp.guest_ids || [])
+  );
+  const unseated = [];
 
   for (const unit of units) {
     let bestTable = null;
@@ -462,10 +644,26 @@ export function solveInitialLocal(dataset) {
         const candidate = dataset.tables.find((table) =>
           canPlaceUnitAtTable([g], table, assignments[table.table_id], guestMap, apartLookup)
         );
-        if (candidate) assignments[candidate.table_id].push(g.guest_id);
+        if (candidate) {
+          assignments[candidate.table_id].push(g.guest_id);
+        } else {
+          unseated.push(g);
+        }
       }
     }
   }
+
+  for (const g of unseated) {
+    relocateGuestToSeat(g, dataset.tables, assignments, guestMap, apartLookup, groupedIds);
+  }
+
+  optimizeWarmSwaps(
+    assignments,
+    dataset.tables,
+    guestMap,
+    dataset.constraints.keep_together_groups,
+    apartLookup
+  );
 
   const metrics = auditSolution(dataset, assignments, null);
   return {
@@ -652,17 +850,26 @@ export function solveLateRsvpLocal(dataset, previousAssignments, newFamily = nul
     }
   }
 
-  // Pass 3: Split fallback for large custom families
+  // Pass 3: Split fallback with augmenting relocation for large or tightly constrained custom families
   let finalAssignments = bestPlan ? bestPlan.assignments : null;
   if (!finalAssignments) {
     finalAssignments = structuredClone(baseAssignments);
+    const groupedIds = new Set(
+      (workingDataset.constraints.keep_together_groups || []).flatMap((grp) => grp.guest_ids || [])
+    );
+    const stillUnseated = [];
     for (const g of lateGuests) {
       const validTables = workingDataset.tables
         .filter((t) => canPlaceUnitAtTable([g], t, finalAssignments[t.table_id], guestMap, apartLookup))
         .sort((a, b) => b.warmth_score - a.warmth_score);
       if (validTables.length > 0) {
         finalAssignments[validTables[0].table_id].push(g.guest_id);
+      } else {
+        stillUnseated.push(g);
       }
+    }
+    for (const g of stillUnseated) {
+      relocateGuestToSeat(g, workingDataset.tables, finalAssignments, guestMap, apartLookup, groupedIds);
     }
   }
 

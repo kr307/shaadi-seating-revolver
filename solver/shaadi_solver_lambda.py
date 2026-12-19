@@ -170,7 +170,15 @@ def _build_units(
         warm = sum(1 for g in gs if g.get("prefers_warm_table"))
         has_pref_table = 1 if any(g.get("preferred_table_id") for g in gs) else 0
         warm_ratio = warm / len(gs)
-        return has_pref_table * 2000 + wc * 1000 + draught * 150 + warm_ratio * 120 + warm * 15 + len(gs) * 10
+        return (
+            has_pref_table * 200000
+            + (100000 if wc > 0 else 0)
+            + wc * 1000
+            + draught * 150
+            + warm_ratio * 120
+            + warm * 15
+            + len(gs) * 10
+        )
 
     units.sort(key=rank, reverse=True)
     return units
@@ -524,6 +532,124 @@ def _build_churn_summary(
     }
 
 
+def _relocate_guest_to_seat(
+    guest: dict[str, Any],
+    tables: list[dict[str, Any]],
+    assignments: dict[str, list[str]],
+    guest_map: dict[str, dict[str, Any]],
+    apart_lookup: dict[str, list[dict[str, str]]],
+    grouped_ids: set[str] | None = None,
+) -> bool:
+    """Seat an unplaced guest via direct slot or up to 3-hop BFS resident relocation."""
+    direct = [
+        t
+        for t in tables
+        if _can_place([guest], t, assignments[t["table_id"]], guest_map, apart_lookup)
+    ]
+    if direct:
+        best = max(direct, key=lambda t: float(t.get("warmth_score", 0)))
+        assignments[best["table_id"]].append(guest["guest_id"])
+        return True
+
+    grp_set = grouped_ids or set()
+    for allow_grouped in (False, True):
+        queue: list[dict[str, Any]] = []
+        visited: set[tuple[str, str]] = set()
+
+        for table in tables:
+            if guest.get("avoid_draught") and table.get("warmth_tier") == "draughty":
+                continue
+            if guest.get("requires_wheelchair") and not table.get("wheelchair_accessible"):
+                continue
+            gids = assignments[table["table_id"]]
+            if len(gids) < table["capacity"]:
+                continue
+
+            for res_id in gids:
+                if not allow_grouped and res_id in grp_set:
+                    continue
+                res_obj = guest_map.get(res_id)
+                if not res_obj:
+                    continue
+                without_res = [gid for gid in gids if gid != res_id]
+                if not _can_place([guest], table, without_res, guest_map, apart_lookup):
+                    continue
+                queue.append(
+                    {
+                        "displaced": res_obj,
+                        "from_tid": table["table_id"],
+                        "steps": [(guest["guest_id"], None, table["table_id"], res_id)],
+                    }
+                )
+                visited.add((table["table_id"], res_id))
+
+        while queue:
+            node = queue.pop(0)
+            displaced = node["displaced"]
+            from_tid = node["from_tid"]
+            dest_direct = next(
+                (
+                    t
+                    for t in tables
+                    if t["table_id"] != from_tid
+                    and _can_place([displaced], t, assignments[t["table_id"]], guest_map, apart_lookup)
+                ),
+                None,
+            )
+            if dest_direct is not None:
+                for gid, s_from, s_to, evict_id in node["steps"]:
+                    if s_from:
+                        assignments[s_from] = [x for x in assignments[s_from] if x != gid]
+                    if evict_id:
+                        assignments[s_to] = [x for x in assignments[s_to] if x != evict_id]
+                    assignments[s_to].append(gid)
+                assignments[from_tid] = [
+                    x for x in assignments[from_tid] if x != displaced["guest_id"]
+                ]
+                assignments[dest_direct["table_id"]].append(displaced["guest_id"])
+                return True
+
+            if len(node["steps"]) >= 3:
+                continue
+
+            used_ids = {s[0] for s in node["steps"]} | {s[3] for s in node["steps"] if s[3]}
+            for next_table in tables:
+                ntid = next_table["table_id"]
+                if ntid == from_tid:
+                    continue
+                if displaced.get("avoid_draught") and next_table.get("warmth_tier") == "draughty":
+                    continue
+                if displaced.get("requires_wheelchair") and not next_table.get("wheelchair_accessible"):
+                    continue
+                next_gids = assignments[ntid]
+                if len(next_gids) < next_table["capacity"]:
+                    continue
+
+                for res2_id in next_gids:
+                    if not allow_grouped and res2_id in grp_set:
+                        continue
+                    if res2_id in used_ids or (ntid, res2_id) in visited:
+                        continue
+                    res2_obj = guest_map.get(res2_id)
+                    if not res2_obj:
+                        continue
+                    without_res2 = [x for x in next_gids if x != res2_id]
+                    if not _can_place([displaced], next_table, without_res2, guest_map, apart_lookup):
+                        continue
+                    visited.add((ntid, res2_id))
+                    queue.append(
+                        {
+                            "displaced": res2_obj,
+                            "from_tid": ntid,
+                            "steps": [
+                                *node["steps"],
+                                (displaced["guest_id"], from_tid, ntid, res2_id),
+                            ],
+                        }
+                    )
+    return False
+
+
 def solve_initial(dataset: dict[str, Any]) -> dict[str, Any]:
     working_dataset = copy.deepcopy(dataset)
     _ensure_dataset_defaults(working_dataset)
@@ -537,6 +663,12 @@ def solve_initial(dataset: dict[str, Any]) -> dict[str, Any]:
 
     assignments: dict[str, list[str]] = {t["table_id"]: [] for t in tables}
     units = _build_units(guests, working_dataset["constraints"]["keep_together_groups"])
+    grouped_ids = {
+        gid
+        for grp in working_dataset["constraints"]["keep_together_groups"]
+        for gid in grp.get("guest_ids", [])
+    }
+    unseated: list[dict[str, Any]] = []
 
     for unit in units:
         best_table = None
@@ -560,12 +692,19 @@ def solve_initial(dataset: dict[str, Any]) -> dict[str, Any]:
             assignments[best_table["table_id"]].extend(g["guest_id"] for g in unit["guests"])
         else:
             for g in unit["guests"]:
+                placed = False
                 for table in tables:
                     if _can_place(
                         [g], table, assignments[table["table_id"]], guest_map, apart_lookup
                     ):
                         assignments[table["table_id"]].append(g["guest_id"])
+                        placed = True
                         break
+                if not placed:
+                    unseated.append(g)
+
+    for g in unseated:
+        _relocate_guest_to_seat(g, tables, assignments, guest_map, apart_lookup, grouped_ids)
 
     _optimize_warm_swaps(
         assignments, tables, guest_map, working_dataset["constraints"]["keep_together_groups"], apart_lookup
@@ -796,9 +935,15 @@ def solve_late_rsvp(
                 best_score = score
                 best_assignments = candidate
 
-    # Pass 3: Split fallback (handles custom families larger than single-table capacity)
+    # Pass 3: Split fallback with BFS relocation (handles custom families larger than single-table capacity)
     if best_assignments is None:
         split_candidate = copy.deepcopy(base_assignments)
+        grouped_ids = {
+            gid
+            for grp in working_dataset["constraints"]["keep_together_groups"]
+            for gid in grp.get("guest_ids", [])
+        }
+        still_unseated: list[dict[str, Any]] = []
         for g in late_guests:
             valid_tables = [
                 t
@@ -811,6 +956,12 @@ def solve_late_rsvp(
                     key=lambda t: _score_placement([g], t, weights, preferred_table_id),
                 )
                 split_candidate[dest["table_id"]].append(g["guest_id"])
+            else:
+                still_unseated.append(g)
+        for g in still_unseated:
+            _relocate_guest_to_seat(
+                g, tables, split_candidate, guest_map, apart_lookup, grouped_ids
+            )
         best_assignments = split_candidate
 
     metrics = audit_solution(working_dataset, best_assignments, all_guests, base_assignments)

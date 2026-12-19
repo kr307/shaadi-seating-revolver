@@ -178,7 +178,15 @@ export default function TableDirectory({
                       </div>
 
                       {/* Circular Banquet Seat Medallions */}
-                      <div className="grid grid-cols-5 justify-items-center gap-1.5">
+                      <div
+                        className={`grid justify-items-center gap-1.5 ${
+                          table.capacity <= 8
+                            ? 'grid-cols-4'
+                            : table.capacity <= 10
+                              ? 'grid-cols-5'
+                              : 'grid-cols-6'
+                        }`}
+                      >
                         {seats.map((seat) => {
                           const g = seat.guest;
                           if (!g) {

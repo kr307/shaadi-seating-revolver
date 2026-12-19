@@ -440,7 +440,7 @@ export function normalizeRowsToScannedDataset(rows, sourceType = 'csv', filename
     if (avoidRaw && !['none', 'no', 'n/a', 'na', '-'].includes(avoidRaw.toLowerCase())) {
       for (const target of avoidRaw.split(/[;,/|]+/)) {
         const cleanedT = target.trim();
-        if (cleanedT) rawAvoidLinks.push([guestId, rawFamily, cleanedT]);
+        if (cleanedT) rawAvoidLinks.push([guestId, familyId, rawFamily, cleanedT]);
       }
     }
   });
@@ -461,16 +461,36 @@ export function normalizeRowsToScannedDataset(rows, sourceType = 'csv', filename
     }
   }
 
+  const stripFamilySuffix = (txt) =>
+    txt.toLowerCase().replace(/\b(family|group|clan)\b/g, ' ').replace(/\s+/g, ' ').trim();
+
+  const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
   const keepApartPairs = [];
   const seenPairs = new Set();
   let ruleIdx = 1;
 
-  for (const [srcGid, srcFamName, targetText] of rawAvoidLinks) {
-    const tLow = targetText.toLowerCase();
-    const matchedFids = [];
+  for (const [srcGid, srcFamId, srcFamName, targetText] of rawAvoidLinks) {
+    const tLow = targetText.toLowerCase().trim();
+    const tCore = stripFamilySuffix(tLow);
+
+    // 1. Exact match (full name or core without 'family'/'group'/'clan')
+    let matchedFids = [];
     for (const [fnameLow, fid] of familyNameToId.entries()) {
-      if (tLow === fnameLow || tLow.includes(fnameLow) || fnameLow.includes(tLow)) {
+      if (fid === srcFamId) continue;
+      if (tLow === fnameLow || (tCore && tCore === stripFamilySuffix(fnameLow))) {
         matchedFids.push(fid);
+      }
+    }
+
+    // 2. Fallback: whole-word token boundary match (prevents 'ram' matching 'vikram')
+    if (matchedFids.length === 0 && tCore.length >= 2) {
+      const re = new RegExp(`(^|\\b)${escapeRegex(tCore)}(\\b|$)`, 'i');
+      for (const [fnameLow, fid] of familyNameToId.entries()) {
+        if (fid === srcFamId) continue;
+        if (re.test(stripFamilySuffix(fnameLow)) || re.test(fnameLow)) {
+          matchedFids.push(fid);
+        }
       }
     }
     if (matchedFids.length === 0) {
@@ -548,7 +568,12 @@ export async function parseSpreadsheetFileLocally(file) {
   );
 }
 
-export function buildDatasetFromManualRows(manualRows, baseTables, eventTitle = 'Custom Wedding Reception') {
+export function buildDatasetFromManualRows(
+  manualRows,
+  baseTables,
+  eventTitle = 'Custom Wedding Reception',
+  venueName = ''
+) {
   const normalizedRows = [
     ['Guest Name', 'Family', 'Side', 'Elder', 'Wheelchair', 'Warm Table', 'Dietary', 'Avoid Family'],
     ...manualRows.map((r, idx) => [
@@ -564,10 +589,15 @@ export function buildDatasetFromManualRows(manualRows, baseTables, eventTitle = 
   ];
 
   const scanned = normalizeRowsToScannedDataset(normalizedRows, 'manual', 'manual-entry');
-  return buildFullDatasetFromScan(scanned, baseTables, eventTitle);
+  return buildFullDatasetFromScan(scanned, baseTables, eventTitle, venueName);
 }
 
-export function buildFullDatasetFromScan(scanned, baseTables, eventTitle = 'Wedding Reception') {
+export function buildFullDatasetFromScan(
+  scanned,
+  baseTables,
+  eventTitle = 'Wedding Reception',
+  venueName = ''
+) {
   const totalSeats = baseTables.reduce((sum, t) => sum + t.capacity, 0);
   const totalWcSlots = baseTables
     .filter((t) => t.wheelchair_accessible)
@@ -591,7 +621,7 @@ export function buildFullDatasetFromScan(scanned, baseTables, eventTitle = 'Wedd
       event_id: `WED_${Date.now().toString(36).toUpperCase()}`,
       title: eventTitle.trim() || 'Wedding Reception',
       season: 'winter',
-      venue_name: 'Royal Courtyard & Shamiyana Grounds',
+      venue_name: (venueName || '').trim() || 'Royal Courtyard & Shamiyana Grounds',
       total_guests: scanned.guests.length,
     },
     tables: baseTables,

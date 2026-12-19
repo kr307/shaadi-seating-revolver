@@ -368,7 +368,7 @@ def _normalize_rows_to_dataset(
     guests: list[dict[str, Any]] = []
     family_name_to_id: dict[str, str] = {}
     family_id_to_guests: dict[str, list[str]] = {}
-    raw_avoid_links: list[tuple[str, str, str]] = []  # (guest_id, family_name, avoid_target)
+    raw_avoid_links: list[tuple[str, str, str, str]] = []  # (guest_id, family_id, family_name, avoid_target)
 
     fam_counter = 1
     guest_counter = 1
@@ -448,7 +448,7 @@ def _normalize_rows_to_dataset(
             for target in re.split(r"[;,/|]+", avoid_raw):
                 cleaned_t = target.strip()
                 if cleaned_t:
-                    raw_avoid_links.append((guest_id, raw_family, cleaned_t))
+                    raw_avoid_links.append((guest_id, family_id, raw_family, cleaned_t))
 
     if not guests:
         raise ValueError("File was parsed, but zero valid guest rows were found.")
@@ -464,18 +464,29 @@ def _normalize_rows_to_dataset(
         if len(gids) > 1
     ]
 
-    # Resolve family-level keep-apart pairs cleanly without duplicates
+    def _strip_fam_suffix(txt: str) -> str:
+        return re.sub(r"\s+", " ", re.sub(r"\b(family|group|clan)\b", " ", txt.lower())).strip()
+
+    # Resolve family-level keep-apart pairs cleanly (exact match first, then word-boundary)
     keep_apart_pairs: list[dict[str, Any]] = []
     seen_pairs: set[tuple[str, str]] = set()
     rule_idx = 1
 
-    for src_gid, src_fam_name, target_text in raw_avoid_links:
-        t_low = target_text.lower()
+    for src_gid, src_fid, src_fam_name, target_text in raw_avoid_links:
+        t_low = target_text.lower().strip()
+        t_core = _strip_fam_suffix(t_low)
         matched_fids = [
             fid
             for fname_low, fid in family_name_to_id.items()
-            if t_low == fname_low or t_low in fname_low or fname_low in t_low
+            if fid != src_fid and (t_low == fname_low or (t_core and t_core == _strip_fam_suffix(fname_low)))
         ]
+        if not matched_fids and len(t_core) >= 2:
+            pat = re.compile(rf"(^|\b){re.escape(t_core)}(\b|$)", re.IGNORECASE)
+            matched_fids = [
+                fid
+                for fname_low, fid in family_name_to_id.items()
+                if fid != src_fid and (pat.search(_strip_fam_suffix(fname_low)) or pat.search(fname_low))
+            ]
         if not matched_fids:
             warnings.append(
                 f"Keep-apart target '{target_text}' (for {src_fam_name}) did not match any imported family."

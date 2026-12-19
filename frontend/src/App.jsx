@@ -31,14 +31,14 @@ import { auditPlanLocal } from './solver/localSolver';
 
 const LOCAL_PLAN_STORAGE_PREFIX = 'shaadi_plan_';
 
-function createEmptyHallDataset(tables = demoDataset.tables) {
+function createEmptyHallDataset(tables = demoDataset.tables, venueName = '') {
   return {
     schema_version: '1.0.0',
     event: {
       event_id: 'EMPTY_HALL',
       title: 'Empty Wedding Hall',
       season: 'winter',
-      venue_name: 'Royal Courtyard & Shamiyana Grounds',
+      venue_name: (venueName || '').trim() || 'Royal Courtyard & Shamiyana Grounds',
       total_guests: 0,
     },
     tables,
@@ -404,9 +404,10 @@ export default function App() {
     }
   }
 
-  function handleViewEmptyHall() {
-    const emptyDs = createEmptyHallDataset(demoDataset.tables);
-    const emptyAssignments = createEmptyAssignments(demoDataset.tables);
+  function handleViewEmptyHall(customTables = demoDataset.tables, customVenue = '') {
+    const resolvedTables = Array.isArray(customTables) && customTables.length > 0 ? customTables : demoDataset.tables;
+    const emptyDs = createEmptyHallDataset(resolvedTables, customVenue);
+    const emptyAssignments = createEmptyAssignments(resolvedTables);
     const emptyAudit = auditPlanLocal(emptyDs, emptyAssignments);
     setBaseDataset(emptyDs);
     setSolution(emptyAudit);
@@ -417,7 +418,7 @@ export default function App() {
     setShowMovedDetails(false);
     setFilterTier('all');
     setSearchQuery('');
-    setSelectedTableId('T01');
+    setSelectedTableId(resolvedTables[0]?.table_id || 'T01');
     setMobileInspectorOpen(false);
     setActiveTab('tables');
     setScreen('workspace');
@@ -426,8 +427,8 @@ export default function App() {
   }
 
   function handleConfirmEmptyHall() {
-    const emptyDs = createEmptyHallDataset(demoDataset.tables);
-    const emptyAssignments = createEmptyAssignments(demoDataset.tables);
+    const emptyDs = createEmptyHallDataset(baseDataset.tables, baseDataset.event?.venue_name);
+    const emptyAssignments = createEmptyAssignments(baseDataset.tables);
     const emptyAudit = auditPlanLocal(emptyDs, emptyAssignments);
     setBaseDataset(emptyDs);
     setSolution(emptyAudit);
@@ -535,9 +536,6 @@ export default function App() {
       const res = await simulateLateRsvp(activeDataset, solution.assignments, newFamily);
       applyLateRsvpResult(res, newFamily);
       setModalOpen(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add custom late family');
-      setModalOpen(false);
     } finally {
       setLoading(false);
     }
@@ -644,6 +642,27 @@ export default function App() {
         setLastRsvpInfo(null);
         setShowMovedDetails(false);
         if (filterTier === 'changed') setFilterTier('all');
+      } else if (lastRsvpInfo) {
+        const remainingForBanner = nextAddedGuests.filter(
+          (g) => g.family_name === lastRsvpInfo.familyName
+        );
+        if (remainingForBanner.length === 0) {
+          setLastRsvpInfo(null);
+          setShowMovedDetails(false);
+        } else {
+          const bannerIds = new Set(remainingForBanner.map((g) => g.guest_id));
+          setLastRsvpInfo((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  count: remainingForBanner.length,
+                  tables: Object.entries(nextAssignments)
+                    .filter(([, gids]) => gids.some((id) => bannerIds.has(id)))
+                    .map(([tid]) => tid),
+                }
+              : null
+          );
+        }
       } else {
         setLastRsvpInfo({
           familyName,
@@ -785,6 +804,27 @@ export default function App() {
         setLastRsvpInfo(null);
         setShowMovedDetails(false);
         if (filterTier === 'changed') setFilterTier('all');
+      } else if (lastRsvpInfo) {
+        const remainingForBanner = nextAddedGuests.filter(
+          (g) => g.family_name === lastRsvpInfo.familyName
+        );
+        if (remainingForBanner.length === 0) {
+          setLastRsvpInfo(null);
+          setShowMovedDetails(false);
+        } else {
+          const bannerIds = new Set(remainingForBanner.map((g) => g.guest_id));
+          setLastRsvpInfo((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  count: remainingForBanner.length,
+                  tables: Object.entries(nextAssignments)
+                    .filter(([, gids]) => gids.some((id) => bannerIds.has(id)))
+                    .map(([tid]) => tid),
+                }
+              : null
+          );
+        }
       }
       if (res.planId) {
         syncUrlPlanId(res.planId);
@@ -816,7 +856,7 @@ export default function App() {
   if (screen === 'intake') {
     return (
       <IntakePage
-        tables={demoDataset.tables}
+        tables={baseDataset.tables?.length ? baseDataset.tables : demoDataset.tables}
         hallEmptiedNotice={hallEmptiedNotice}
         loading={loading}
         error={error}
@@ -844,8 +884,8 @@ export default function App() {
   }
 
   const hasLateChanges = addedGuests.length > 0 || presetApplied;
-  const selectedTable = tableMap.get(selectedTableId) || baseDataset.tables[0];
-  const seatedAtSelected = solution?.assignments?.[selectedTable.table_id] || [];
+  const selectedTable = tableMap.get(selectedTableId) || baseDataset.tables[0] || null;
+  const seatedAtSelected = selectedTable ? solution?.assignments?.[selectedTable.table_id] || [] : [];
   const metrics = solution?.metrics;
   const movedDetails =
     lastRsvpInfo?.churnSummary?.moved_details || metrics?.moved_guests || [];
@@ -853,6 +893,11 @@ export default function App() {
     lastRsvpInfo?.churnSummary?.existing_guests_moved ??
     metrics?.guests_moved_from_previous ??
     0;
+
+  const warmTablesCount = baseDataset.tables.filter((t) => t.warmth_tier === 'warm').length;
+  const moderateTablesCount = baseDataset.tables.filter((t) => t.warmth_tier === 'moderate').length;
+  const breezeTablesCount = baseDataset.tables.filter((t) => t.warmth_tier === 'draughty').length;
+  const wcTablesCount = baseDataset.tables.filter((t) => t.wheelchair_accessible).length;
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-palace-wall text-[#1B2230]">
@@ -993,7 +1038,13 @@ export default function App() {
 
           <div className="flex items-center gap-3 py-2 text-[11px] text-[#6A5A46]">
             {baseDataset.event?.title && (
-              <span className="font-medium text-[#0E1A30]">{baseDataset.event.title}</span>
+              <span className="font-medium text-[#0E1A30]">
+                {baseDataset.event.title}
+                {baseDataset.event?.venue_name &&
+                baseDataset.event.venue_name !== 'Royal Courtyard & Shamiyana Grounds'
+                  ? ` · ${baseDataset.event.venue_name}`
+                  : ''}
+              </span>
             )}
             {solution?.planId && (
               <span>
@@ -1079,10 +1130,10 @@ export default function App() {
             <div className="flex flex-wrap items-center gap-1 border-t border-[#EDE1CE] bg-[#FAF4E8]/60 px-5 text-xs">
               {[
                 { id: 'all', label: `All tables (${baseDataset.tables.length})` },
-                { id: 'warm', label: 'Warm (18)' },
-                { id: 'moderate', label: 'Moderate (17)' },
-                { id: 'draughty', label: 'Breeze (10)' },
-                { id: 'wheelchair', label: 'Wheelchair (14)' },
+                { id: 'warm', label: `Warm (${warmTablesCount})` },
+                { id: 'moderate', label: `Moderate (${moderateTablesCount})` },
+                { id: 'draughty', label: `Breeze (${breezeTablesCount})` },
+                { id: 'wheelchair', label: `Wheelchair (${wcTablesCount})` },
                 ...(hasLateChanges ? [{ id: 'changed', label: 'Changed by late RSVP' }] : []),
               ].map((chip) => (
                 <button
@@ -1246,7 +1297,7 @@ export default function App() {
                   tables={baseDataset.tables}
                   assignments={solution?.assignments || {}}
                   guestMap={guestMap}
-                  selectedTableId={selectedTable.table_id}
+                  selectedTableId={selectedTable?.table_id}
                   onSelectTable={handleSelectTableFromView}
                   highlightedTableIds={highlightedTableIds}
                   changedTableIds={changedTableIds}
@@ -1258,7 +1309,7 @@ export default function App() {
                 <Floorplan2D
                   tables={baseDataset.tables}
                   assignments={solution?.assignments || {}}
-                  selectedTableId={selectedTable.table_id}
+                  selectedTableId={selectedTable?.table_id}
                   onSelectTable={handleSelectTableFromView}
                   highlightedTableIds={highlightedTableIds}
                   changedTableIds={changedTableIds}
@@ -1298,7 +1349,7 @@ export default function App() {
       </div>
 
       {/* Mobile-only Half-Page Bottom Sheet on Table Click */}
-      {mobileInspectorOpen && activeTab !== 'rules' && (
+      {mobileInspectorOpen && activeTab !== 'rules' && selectedTable && (
         <div
           className="fixed inset-0 z-[45] flex items-end bg-[#0E1A30]/45 lg:hidden"
           role="dialog"

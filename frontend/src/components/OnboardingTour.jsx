@@ -12,13 +12,13 @@ const DEFAULT_STEPS = [
     label: "Overview",
     title: "Welcome to SwayamVaram",
     description:
-      "Arrange guests across 45 tables with warm seating for elders, accessible wheelchair spots, intact families, and keep-apart rules.",
+      "Arrange guests across your configured hall tables with warm seating for elders, accessible wheelchair spots, intact families, and keep-apart rules.",
   },
   {
     id: "tab-tables",
     selector: '[data-tour="tab-tables"]',
     label: "Seating Plan",
-    title: "45-Table Grid & Mandap View",
+    title: "Table Grid & Mandap View",
     description:
       "Browse tables by Warm, Moderate, and Breeze sections below the Mandap, filter by zone, or search any guest, family, or table.",
   },
@@ -45,7 +45,7 @@ const DEFAULT_STEPS = [
     label: "Table Directory",
     title: "Click Any Table Card",
     description:
-      "Select any table (T01–T45) to preview seat allocation, open spots, wheelchair slots, and late-RSVP updates.",
+      "Select any table card to preview seat allocation, open spots, wheelchair slots, and late-RSVP updates.",
   },
   {
     id: "table-inspector",

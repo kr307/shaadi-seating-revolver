@@ -105,7 +105,7 @@ export default function TableInspector({
       family_name: guest.family_name || '',
       side: guest.side === 'groom' ? 'groom' : 'bride',
       age_group: guest.age_group || 'adult',
-      dietary: (guest.dietary || 'veg').toLowerCase(),
+      dietary: (guest.dietary || 'veg').toLowerCase().replace('-', '_'),
       requires_wheelchair: Boolean(guest.requires_wheelchair),
       prefers_warm_table: Boolean(guest.prefers_warm_table),
       avoid_draught: Boolean(guest.avoid_draught),
@@ -505,7 +505,7 @@ export default function TableInspector({
                     <option value="veg">Veg</option>
                     <option value="jain">Jain</option>
                     <option value="vegan">Vegan</option>
-                    <option value="non-veg">Non-Veg</option>
+                    <option value="non_veg">Non-Veg</option>
                   </select>
                 </div>
               </div>

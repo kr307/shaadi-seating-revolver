@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import CustomRsvpManager from './CustomRsvpManager';
 
@@ -43,14 +43,26 @@ export default function LateRsvpModal({
   const [familyName, setFamilyName] = useState('');
   const [side, setSide] = useState('bride');
   const [guestCount, setGuestCount] = useState(4);
+  const [guestCountInput, setGuestCountInput] = useState('4');
   const [elderCount, setElderCount] = useState(1);
+  const [elderCountInput, setElderCountInput] = useState('1');
   const [wheelchairCount, setWheelchairCount] = useState(0);
+  const [wheelchairCountInput, setWheelchairCountInput] = useState('0');
   const [defaultDietary, setDefaultDietary] = useState('veg');
   const [members, setMembers] = useState(() => buildDefaultMembers(4, 1, 0, [], 'veg'));
   const [prefersWarm, setPrefersWarm] = useState(true);
   const [avoidFamilyIds, setAvoidFamilyIds] = useState([]);
   const [familyFilter, setFamilyFilter] = useState('');
   const [formError, setFormError] = useState('');
+
+  // Prune stale avoidFamilyIds whenever the active families catalog resets (e.g., Empty Hall / New Wedding)
+  useEffect(() => {
+    const validIds = new Set(families.map((f) => f.family_id));
+    setAvoidFamilyIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [families]);
 
   const filteredFamilies = useMemo(() => {
     const q = familyFilter.trim().toLowerCase();
@@ -65,12 +77,29 @@ export default function LateRsvpModal({
   if (!isOpen) return null;
 
   function handleGuestCountChange(nextVal) {
-    const parsed = Math.max(1, Math.min(20, Number.parseInt(nextVal || '1', 10) || 1));
+    const str = String(nextVal ?? '');
+    if (str === '') {
+      setGuestCountInput('');
+      return;
+    }
+    const digits = str.replace(/[^\d]/g, '');
+    if (digits === '') {
+      setGuestCountInput('');
+      return;
+    }
+    const parsed = Math.max(0, Math.min(20, Number.parseInt(digits, 10) || 0));
+    setGuestCountInput(String(parsed));
+    if (parsed === 0) return;
+
     setGuestCount(parsed);
     const nextMembers = buildDefaultMembers(parsed, elderCount, wheelchairCount, members, defaultDietary);
     setMembers(nextMembers);
-    setElderCount(nextMembers.filter((m) => m.is_elder).length);
-    setWheelchairCount(nextMembers.filter((m) => m.requires_wheelchair).length);
+    const nextElders = nextMembers.filter((m) => m.is_elder).length;
+    const nextWcs = nextMembers.filter((m) => m.requires_wheelchair).length;
+    setElderCount(nextElders);
+    setElderCountInput(String(nextElders));
+    setWheelchairCount(nextWcs);
+    setWheelchairCountInput(String(nextWcs));
   }
 
   function handleDefaultDietaryChange(nextDiet) {
@@ -79,16 +108,38 @@ export default function LateRsvpModal({
   }
 
   function handleElderCountChange(nextVal) {
-    const clamped = Math.max(0, Math.min(guestCount, Number.parseInt(nextVal || '0', 10) || 0));
+    const str = String(nextVal ?? '');
+    if (str === '') {
+      setElderCountInput('');
+      return;
+    }
+    const digits = str.replace(/[^\d]/g, '');
+    if (digits === '') {
+      setElderCountInput('');
+      return;
+    }
+    const clamped = Math.max(0, Math.min(guestCount, Number.parseInt(digits, 10) || 0));
     setElderCount(clamped);
+    setElderCountInput(String(clamped));
     setMembers((prev) =>
       prev.map((m, idx) => ({ ...m, is_elder: idx < clamped }))
     );
   }
 
   function handleWheelchairCountChange(nextVal) {
-    const clamped = Math.max(0, Math.min(guestCount, Number.parseInt(nextVal || '0', 10) || 0));
+    const str = String(nextVal ?? '');
+    if (str === '') {
+      setWheelchairCountInput('');
+      return;
+    }
+    const digits = str.replace(/[^\d]/g, '');
+    if (digits === '') {
+      setWheelchairCountInput('');
+      return;
+    }
+    const clamped = Math.max(0, Math.min(guestCount, Number.parseInt(digits, 10) || 0));
     setWheelchairCount(clamped);
+    setWheelchairCountInput(String(clamped));
     setMembers((prev) =>
       prev.map((m, idx) => ({ ...m, requires_wheelchair: idx < clamped }))
     );
@@ -97,8 +148,12 @@ export default function LateRsvpModal({
   function updateMember(index, patch) {
     setMembers((prev) => {
       const next = prev.map((m, idx) => (idx === index ? { ...m, ...patch } : m));
-      setElderCount(next.filter((m) => m.is_elder).length);
-      setWheelchairCount(next.filter((m) => m.requires_wheelchair).length);
+      const nextElders = next.filter((m) => m.is_elder).length;
+      const nextWcs = next.filter((m) => m.requires_wheelchair).length;
+      setElderCount(nextElders);
+      setElderCountInput(String(nextElders));
+      setWheelchairCount(nextWcs);
+      setWheelchairCountInput(String(nextWcs));
       return next;
     });
   }
@@ -120,6 +175,10 @@ export default function LateRsvpModal({
       setFormError('Family name must be 80 characters or fewer.');
       return;
     }
+    if (guestCountInput === '' || Number.parseInt(guestCountInput, 10) <= 0) {
+      setFormError('Guests must be at least 1.');
+      return;
+    }
 
     const formattedMembers = members.map((m, idx) => ({
       name: m.name.trim() || `${trimmed} (${m.is_elder ? `Elder ${idx + 1}` : `Member ${idx + 1}`})`,
@@ -129,17 +188,24 @@ export default function LateRsvpModal({
     }));
 
     setFormError('');
-    await onSubmit({
-      family_name: trimmed,
-      side,
-      dietary: defaultDietary,
-      guest_count: formattedMembers.length,
-      elder_count: formattedMembers.filter((m) => m.is_elder).length,
-      wheelchair_count: formattedMembers.filter((m) => m.requires_wheelchair).length,
-      prefers_warm_table: prefersWarm,
-      avoid_family_ids: avoidFamilyIds,
-      members: formattedMembers,
-    });
+    try {
+      await onSubmit({
+        family_name: trimmed,
+        side,
+        dietary: defaultDietary,
+        guest_count: formattedMembers.length,
+        elder_count: formattedMembers.filter((m) => m.is_elder).length,
+        wheelchair_count: formattedMembers.filter((m) => m.requires_wheelchair).length,
+        prefers_warm_table: prefersWarm,
+        avoid_family_ids: avoidFamilyIds,
+        members: formattedMembers,
+      });
+      setFamilyName('');
+      setAvoidFamilyIds([]);
+      setMembers(buildDefaultMembers(guestCount, elderCount, wheelchairCount, [], defaultDietary));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to add custom late family');
+    }
   }
 
   return (
@@ -277,10 +343,15 @@ export default function LateRsvpModal({
                 <input
                   id="new-guest-count"
                   type="number"
-                  min={1}
+                  min={0}
                   max={20}
-                  value={guestCount}
+                  value={guestCountInput}
                   onChange={(e) => handleGuestCountChange(e.target.value)}
+                  onBlur={() => {
+                    if (guestCountInput.trim() === '' || Number.parseInt(guestCountInput, 10) <= 0) {
+                      setGuestCountInput(String(guestCount));
+                    }
+                  }}
                   className="w-full rounded-md border border-[#B8A690] px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                 />
               </div>
@@ -294,8 +365,14 @@ export default function LateRsvpModal({
                   type="number"
                   min={0}
                   max={guestCount}
-                  value={elderCount}
+                  value={elderCountInput}
                   onChange={(e) => handleElderCountChange(e.target.value)}
+                  onBlur={() => {
+                    if (elderCountInput.trim() === '') {
+                      setElderCountInput('0');
+                      handleElderCountChange('0');
+                    }
+                  }}
                   className="w-full rounded-md border border-[#B8A690] px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                 />
               </div>
@@ -309,8 +386,14 @@ export default function LateRsvpModal({
                   type="number"
                   min={0}
                   max={guestCount}
-                  value={wheelchairCount}
+                  value={wheelchairCountInput}
                   onChange={(e) => handleWheelchairCountChange(e.target.value)}
+                  onBlur={() => {
+                    if (wheelchairCountInput.trim() === '') {
+                      setWheelchairCountInput('0');
+                      handleWheelchairCountChange('0');
+                    }
+                  }}
                   className="w-full rounded-md border border-[#B8A690] px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                 />
               </div>

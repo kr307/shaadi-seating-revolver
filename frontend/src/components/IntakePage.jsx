@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import demoDataset from '../../../demo_400.json';
 import { scanGuestSheet } from '../api';
+import { generateHallTables, recommendTableCount } from '../utils/hallGenerator';
 import {
   ArchitecturalDivider,
   HeaderArchCurve,
@@ -52,6 +53,19 @@ export default function IntakePage({
 }) {
   const [mode, setMode] = useState('spreadsheet'); // 'spreadsheet' | 'manual'
   const [eventTitle, setEventTitle] = useState('');
+  const [venueName, setVenueName] = useState('');
+  const [tableCountInput, setTableCountInput] = useState(() => String(tables?.length || 45));
+  const [seatsPerTable, setSeatsPerTable] = useState(() => tables?.[0]?.capacity || 10);
+
+  const tableCount =
+    tableCountInput.trim() === ''
+      ? 0
+      : Math.max(0, Math.min(100, Number.parseInt(tableCountInput, 10) || 0));
+
+  const activeTables = useMemo(
+    () => generateHallTables({ tableCount, seatsPerTable, baseTables: tables }),
+    [tableCount, seatsPerTable, tables]
+  );
 
   // Spreadsheet upload state
   const [scanning, setScanning] = useState(false);
@@ -59,8 +73,9 @@ export default function IntakePage({
   const [scannedResult, setScannedResult] = useState(null);
   const [dragOver, setDragOver] = useState(false);
 
-  // Manual entry state (1..400 guests)
+  // Manual entry state
   const [guestCount, setGuestCount] = useState(10);
+  const [guestCountInput, setGuestCountInput] = useState('10');
   const [manualRows, setManualRows] = useState(() =>
     Array.from({ length: 10 }, (_, idx) => createManualRow(idx))
   );
@@ -68,13 +83,55 @@ export default function IntakePage({
   const [manualError, setManualError] = useState('');
 
   const totalSeats = useMemo(
-    () => tables.reduce((sum, t) => sum + t.capacity, 0),
-    [tables]
+    () => activeTables.reduce((sum, t) => sum + t.capacity, 0),
+    [activeTables]
   );
-  const maxManualGuests = Math.min(400, totalSeats);
+  const totalWcSlots = useMemo(
+    () =>
+      activeTables
+        .filter((t) => t.wheelchair_accessible)
+        .reduce((sum, t) => sum + (t.max_wheelchairs || 0), 0),
+    [activeTables]
+  );
+  const maxManualGuests = Math.min(800, totalSeats);
+
+  function handleTableCountChange(rawValue) {
+    if (rawValue === '') {
+      setTableCountInput('');
+      return;
+    }
+    const digits = rawValue.replace(/[^\d]/g, '');
+    if (digits === '') {
+      setTableCountInput('');
+      return;
+    }
+    const num = Math.min(100, Number.parseInt(digits, 10));
+    setTableCountInput(String(num));
+    setScanError('');
+    setManualError('');
+  }
+
+  function handleSeatsPerTableChange(rawValue) {
+    const parsed = Math.max(4, Math.min(16, Number.parseInt(rawValue || '4', 10) || 4));
+    setSeatsPerTable(parsed);
+  }
 
   function updateGuestCount(rawValue) {
-    const parsed = Math.max(1, Math.min(maxManualGuests, Number.parseInt(rawValue || '1', 10) || 1));
+    const str = String(rawValue ?? '');
+    if (str === '') {
+      setGuestCountInput('');
+      return;
+    }
+    const digits = str.replace(/[^\d]/g, '');
+    if (digits === '') {
+      setGuestCountInput('');
+      return;
+    }
+    const capLimit = Math.max(1, maxManualGuests);
+    const parsed = Math.max(0, Math.min(capLimit, Number.parseInt(digits, 10) || 0));
+    setGuestCountInput(String(parsed));
+    if (parsed === 0) return;
+
     setGuestCount(parsed);
     setManualRows((prev) => {
       if (parsed === prev.length) return prev;
@@ -105,7 +162,7 @@ export default function IntakePage({
       'Mehta Family',
       'Bansal Family',
     ];
-    let wcBudget = 14;
+    let wcBudget = Math.min(14, totalWcSlots);
     for (const r of manualRows) {
       if (r.requires_wheelchair) wcBudget -= 1;
     }
@@ -201,12 +258,32 @@ export default function IntakePage({
     URL.revokeObjectURL(url);
   }
 
+  function handleOpenEmptyHall() {
+    if (tableCount <= 0 || activeTables.length === 0) {
+      setScanError(
+        'Cannot open an empty hall with 0 tables. Set Tables to at least 1 before continuing.'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setScanError('');
+    setManualError('');
+    onViewEmptyHall(activeTables, venueName);
+  }
+
   async function handleAllocateFromSpreadsheet() {
     if (!scannedResult) return;
+    if (tableCount <= 0 || activeTables.length === 0) {
+      setScanError(
+        'Cannot create a seating plan with 0 tables. Please enter at least 1 table (up to 100).'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setScanError('');
     try {
-      const dataset = buildFullDatasetFromScan(scannedResult, tables, eventTitle);
-      if (scannedResult.simulated_late_rsvp) {
+      const dataset = buildFullDatasetFromScan(scannedResult, activeTables, eventTitle, venueName);
+      if (scannedResult.simulated_late_rsvp && activeTables.length >= 45) {
         dataset.simulated_late_rsvp = scannedResult.simulated_late_rsvp;
       }
       await onAllocateDataset(dataset);
@@ -216,6 +293,17 @@ export default function IntakePage({
   }
 
   async function handleAllocateFromManual() {
+    if (tableCount <= 0 || activeTables.length === 0) {
+      setManualError(
+        'Cannot create a guest list with 0 tables. Please enter at least 1 table (up to 100).'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (guestCountInput === '' || Number.parseInt(guestCountInput, 10) <= 0) {
+      setManualError('Guest count must be at least 1.');
+      return;
+    }
     const namedCount = manualRows.filter((r) => r.name.trim().length > 0).length;
     if (namedCount === 0) {
       setManualError('Enter at least 1 guest name (or click "Fill Empty Rows" to auto-populate).');
@@ -223,7 +311,7 @@ export default function IntakePage({
     }
     setManualError('');
     try {
-      const dataset = buildDatasetFromManualRows(manualRows, tables, eventTitle);
+      const dataset = buildDatasetFromManualRows(manualRows, activeTables, eventTitle, venueName);
       await onAllocateDataset(dataset);
     } catch (err) {
       setManualError(err instanceof Error ? err.message : 'Failed to allocate tables');
@@ -258,12 +346,12 @@ export default function IntakePage({
 
           <button
             type="button"
-            onClick={onViewEmptyHall}
+            onClick={handleOpenEmptyHall}
             disabled={loading}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#C8A355]/50 bg-transparent px-4 py-1.5 text-xs font-medium text-[#FAF3E8] transition-colors hover:border-[#C8A355] hover:bg-white/5 disabled:opacity-50"
           >
             <LayoutGrid className="h-3.5 w-3.5 text-[#C8A355]" />
-            View Empty Hall ({tables.length} tables)
+            View Empty Hall ({activeTables.length} tables)
           </button>
         </div>
       </header>
@@ -285,7 +373,7 @@ export default function IntakePage({
             </div>
             <button
               type="button"
-              onClick={onViewEmptyHall}
+              onClick={handleOpenEmptyHall}
               className="font-semibold text-[#0F766E] hover:underline"
             >
               Inspect empty tables
@@ -317,7 +405,7 @@ export default function IntakePage({
                   Guest Seating Arrangement
                 </h2>
                 <p className="mx-auto mt-1.5 max-w-2xl text-xs tracking-wide text-[#6A5A46] sm:text-sm">
-                  Curate your 45-table reception hall with priority warmth, wheelchair access, and family preferences
+                  Configure your hall tables, seats, and guest rules with warm zones, wheelchair access, and family seating
                 </p>
                 <ArchitecturalDivider className="mt-2.5" />
               </div>
@@ -358,12 +446,12 @@ export default function IntakePage({
                 }`}
               >
                 <Users className="h-3.5 w-3.5" />
-                Manual Entry (1–{maxManualGuests})
+                {maxManualGuests > 0 ? `Manual Entry (1–${maxManualGuests})` : 'Manual Entry (0 seats)'}
               </button>
             </div>
 
             <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
-              <div className="flex min-w-[230px] flex-1 items-center gap-2 sm:max-w-xs">
+              <div className="flex min-w-[210px] flex-1 items-center gap-2 sm:max-w-[260px]">
                 <label
                   htmlFor="wedding-event-title"
                   className="shrink-0 text-[11px] font-semibold text-[#6A5A46]"
@@ -379,9 +467,95 @@ export default function IntakePage({
                   className="w-full rounded-full border border-[#D4C3A8] bg-[#FAF6EE] px-3.5 py-1.5 text-xs text-[#0E1A30] placeholder:text-[#9A8A76] focus:border-[#0E1A30] focus:bg-white focus:outline-none"
                 />
               </div>
-              <span className="hidden text-[11px] text-[#6A5A46] md:inline">
-                {tables.length} tables · {totalSeats} seats · 28 wheelchair slots
+              <div className="flex min-w-[180px] flex-1 items-center gap-2 sm:max-w-[230px]">
+                <label
+                  htmlFor="wedding-venue-name"
+                  className="shrink-0 text-[11px] font-semibold text-[#6A5A46]"
+                >
+                  Venue:
+                </label>
+                <input
+                  id="wedding-venue-name"
+                  type="text"
+                  value={venueName}
+                  onChange={(e) => setVenueName(e.target.value)}
+                  placeholder="City / Courtyard (optional)"
+                  className="w-full rounded-full border border-[#D4C3A8] bg-[#FAF6EE] px-3.5 py-1.5 text-xs text-[#0E1A30] placeholder:text-[#9A8A76] focus:border-[#0E1A30] focus:bg-white focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Dynamic Hall Size Controls (Tables x Chairs per Table) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EDE1CE] bg-[#FAF4E8]/55 px-5 py-2.5 text-xs sm:px-7">
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <label htmlFor="hall-table-count" className="text-[11px] font-semibold text-[#6A5A46]">
+                  Tables (0–100):
+                </label>
+                <input
+                  id="hall-table-count"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={tableCountInput}
+                  onChange={(e) => handleTableCountChange(e.target.value)}
+                  onBlur={() => {
+                    if (tableCountInput.trim() === '') setTableCountInput('0');
+                  }}
+                  className="w-16 rounded-full border border-[#D4C3A8] bg-white px-2.5 py-1 text-center text-xs font-semibold text-[#0E1A30] focus:border-[#0E1A30] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label htmlFor="hall-seats-per-table" className="text-[11px] font-semibold text-[#6A5A46]">
+                  Chairs / Table:
+                </label>
+                <select
+                  id="hall-seats-per-table"
+                  value={seatsPerTable}
+                  onChange={(e) => handleSeatsPerTableChange(e.target.value)}
+                  className="rounded-full border border-[#D4C3A8] bg-white px-3 py-1 text-xs font-semibold text-[#0E1A30] focus:border-[#0E1A30] focus:outline-none"
+                >
+                  {[4, 6, 8, 10, 12, 14, 16].map((n) => (
+                    <option key={n} value={n}>
+                      {n} chairs
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6A5A46]">
+              <span>
+                Hall capacity:{' '}
+                <strong className="text-[#0E1A30]">
+                  {activeTables.length} tables · {totalSeats} seats · {totalWcSlots} wheelchair slots
+                </strong>
               </span>
+              {mode === 'spreadsheet' &&
+                scannedResult &&
+                (scannedResult.summary.total_guests > totalSeats ||
+                  scannedResult.summary.wheelchairs > totalWcSlots) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    let nextCount = recommendTableCount(scannedResult.summary.total_guests, seatsPerTable, 2);
+                    while (
+                      nextCount < 100 &&
+                      generateHallTables({ tableCount: nextCount, seatsPerTable, baseTables: tables })
+                        .filter((t) => t.wheelchair_accessible)
+                        .reduce((s, t) => s + (t.max_wheelchairs || 0), 0) < scannedResult.summary.wheelchairs
+                    ) {
+                      nextCount = Math.min(100, nextCount + 2);
+                    }
+                    setTableCountInput(String(nextCount));
+                  }}
+                  className="rounded-full border border-[#0F766E]/40 bg-[#F2FBF8] px-2.5 py-0.5 font-semibold text-[#0F766E] hover:bg-[#E1F7F1]"
+                >
+                  Auto-fit Hall
+                </button>
+              )}
             </div>
           </div>
 
@@ -567,7 +741,7 @@ export default function IntakePage({
                   htmlFor="manual-guest-count"
                   className="block text-xs font-bold text-[#2A1810]"
                 >
-                  Number of Guests (1 – {maxManualGuests})
+                  Number of Guests {maxManualGuests > 0 ? `(1 – ${maxManualGuests})` : '(0 tables configured)'}
                 </label>
                 <p className="text-[11px] text-[#6B5344]">
                   Select how many guests to enter manually, fill their details below, then allocate tables.
@@ -578,22 +752,30 @@ export default function IntakePage({
                 <input
                   type="range"
                   min={1}
-                  max={maxManualGuests}
-                  value={guestCount}
+                  max={Math.max(1, maxManualGuests)}
+                  value={Math.min(guestCount, Math.max(1, maxManualGuests))}
                   onChange={(e) => updateGuestCount(e.target.value)}
+                  disabled={maxManualGuests === 0}
                   className="w-36 accent-[#0F766E]"
                 />
                 <input
                   id="manual-guest-count"
                   type="number"
-                  min={1}
-                  max={maxManualGuests}
-                  value={guestCount}
+                  min={0}
+                  max={Math.max(1, maxManualGuests)}
+                  value={guestCountInput}
                   onChange={(e) => updateGuestCount(e.target.value)}
+                  onBlur={() => {
+                    if (guestCountInput.trim() === '' || Number.parseInt(guestCountInput, 10) <= 0) {
+                      setGuestCountInput(String(guestCount));
+                    }
+                  }}
                   className="w-20 rounded-md border border-[#B8A690] bg-white px-2.5 py-1.5 text-center text-xs font-bold text-[#2A1810]"
                 />
                 <div className="flex items-center gap-1 text-[11px]">
-                  {[5, 15, 50, 100, 400].map((preset) => (
+                  {[5, 15, 50, 100, 400]
+                    .filter((p) => p <= maxManualGuests)
+                    .map((preset) => (
                     <button
                       key={preset}
                       type="button"
