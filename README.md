@@ -1,4 +1,4 @@
-# Shaadi Seating Revolver
+# SwayamVaram
 
 > Built for **Winter Hacks (Bharat Builds Tour — WeMakeDevs x AWS Builder Center)** · Dec 17–20, 2026
 
