@@ -1,5 +1,3 @@
-New-Item -ItemType Directory -Force -Path frontend\public | Out-Null
-@'
 Guest Name,Family,Side,Elder,Wheelchair,Warm Table,Near Stage,Dietary,Avoid Family,Preferred Table
 Rajesh Sharma,Sharma Family,Bride,No,No,No,Yes,Veg,,T01
 Sunita Sharma,Sharma Family,Bride,No,No,No,Yes,Veg,,T01
@@ -19,4 +17,3 @@ Arjun Sen,Sen Family,Bride,No,No,No,No,Non-Veg,,
 Priya Nair,Nair Group,Groom,No,No,No,No,Veg,,
 Dev Patel,Patel Group,Groom,No,No,No,No,Jain,,
 Riya Chatterjee,Chatterjee Family,Bride,No,No,Yes,No,Non-Veg,,
-'@ | Set-Content -Path frontend\public\sample_wedding_guests.csv -Encoding UTF8
