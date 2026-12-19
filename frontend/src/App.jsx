@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Link2, Plus, Search, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FileSpreadsheet,
+  Link2,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import demoDataset from '../../demo_400.json';
 import {
   getSavedPlan,
@@ -10,34 +21,66 @@ import {
 } from './api';
 import CustomRsvpManager from './components/CustomRsvpManager';
 import Floorplan2D from './components/Floorplan2D';
+import IntakePage from './components/IntakePage';
 import LateRsvpModal from './components/LateRsvpModal';
+import OnboardingTour from './components/OnboardingTour';
 import RulesView from './components/RulesView';
 import TableDirectory from './components/TableDirectory';
-import OnboardingTour from './components/OnboardingTour';
 import TableInspector from './components/TableInspector';
+import { auditPlanLocal } from './solver/localSolver';
 
 const LOCAL_PLAN_STORAGE_PREFIX = 'shaadi_plan_';
 
+function createEmptyHallDataset(tables = demoDataset.tables) {
+  return {
+    schema_version: '1.0.0',
+    event: {
+      event_id: 'EMPTY_HALL',
+      title: 'Empty Wedding Hall',
+      season: 'winter',
+      venue_name: 'Royal Courtyard & Shamiyana Grounds',
+      total_guests: 0,
+    },
+    tables,
+    guests: [],
+    constraints: {
+      keep_together_groups: [],
+      keep_apart_pairs: [],
+      solver_weights: demoDataset.constraints.solver_weights,
+    },
+  };
+}
+
+function createEmptyAssignments(tables = demoDataset.tables) {
+  const assignments = {};
+  for (const t of tables) assignments[t.table_id] = [];
+  return assignments;
+}
+
 function syncUrlPlanId(planId) {
-  if (!planId) return;
   const nextUrl = new URL(window.location.href);
-  nextUrl.searchParams.set('planId', planId);
+  if (planId) {
+    nextUrl.searchParams.set('planId', planId);
+  } else {
+    nextUrl.searchParams.delete('planId');
+  }
   window.history.replaceState(null, '', nextUrl.toString());
 }
 
-function saveLocalPlanSnapshot(planId, payload, allAddedGuests, extraPairs) {
+function saveLocalPlanSnapshot(planId, payload, baseDataset, allAddedGuests, extraPairs) {
   if (!planId) return;
   try {
     localStorage.setItem(
       `${LOCAL_PLAN_STORAGE_PREFIX}${planId}`,
       JSON.stringify({
         ...payload,
+        base_dataset: baseDataset,
         added_guests: allAddedGuests,
         extra_apart_pairs: extraPairs,
       })
     );
   } catch {
-    // Ignore quota errors in private browsing
+    // Ignore storage quota errors
   }
 }
 
@@ -51,13 +94,13 @@ function loadLocalPlanSnapshot(planId) {
   }
 }
 
-function buildDatasetWithAdditions(guestsToAdd, extraPairs) {
+function buildDatasetWithAdditions(baseDataset, guestsToAdd, extraPairs) {
   if (guestsToAdd.length === 0 && extraPairs.length === 0) {
-    return demoDataset;
+    return baseDataset;
   }
 
-  const baseIds = new Set(demoDataset.guests.map((g) => g.guest_id));
-  const mergedGuests = [...demoDataset.guests];
+  const baseIds = new Set(baseDataset.guests.map((g) => g.guest_id));
+  const mergedGuests = [...baseDataset.guests];
   for (const g of guestsToAdd) {
     if (!baseIds.has(g.guest_id)) {
       mergedGuests.push(g);
@@ -65,9 +108,8 @@ function buildDatasetWithAdditions(guestsToAdd, extraPairs) {
     }
   }
 
-  const existingGroupIds = new Set(
-    demoDataset.constraints.keep_together_groups.map((grp) => grp.group_id)
-  );
+  const baseGroups = baseDataset.constraints?.keep_together_groups || [];
+  const existingGroupIds = new Set(baseGroups.map((grp) => grp.group_id));
   const extraGroupsMap = new Map();
   for (const g of guestsToAdd) {
     const groupId = g.family_id === 'FAM_LATE_01' ? 'KTG_FAM_LATE_01' : `KTG_${g.family_id}`;
@@ -84,20 +126,17 @@ function buildDatasetWithAdditions(guestsToAdd, extraPairs) {
   }
 
   return {
-    ...demoDataset,
+    ...baseDataset,
     event: {
-      ...demoDataset.event,
+      ...baseDataset.event,
       total_guests: mergedGuests.length,
     },
     guests: mergedGuests,
     constraints: {
-      ...demoDataset.constraints,
-      keep_together_groups: [
-        ...demoDataset.constraints.keep_together_groups,
-        ...extraGroupsMap.values(),
-      ],
+      ...baseDataset.constraints,
+      keep_together_groups: [...baseGroups, ...extraGroupsMap.values()],
       keep_apart_pairs: [
-        ...demoDataset.constraints.keep_apart_pairs,
+        ...(baseDataset.constraints?.keep_apart_pairs || []),
         ...extraPairs,
       ],
     },
@@ -105,6 +144,11 @@ function buildDatasetWithAdditions(guestsToAdd, extraPairs) {
 }
 
 export default function App() {
+  const [screen, setScreen] = useState('intake'); // 'intake' | 'workspace'
+  const [baseDataset, setBaseDataset] = useState(() => createEmptyHallDataset());
+  const [hallEmptiedNotice, setHallEmptiedNotice] = useState(false);
+  const [confirmEmptyOpen, setConfirmEmptyOpen] = useState(false);
+
   const [solution, setSolution] = useState(null);
   const [addedGuests, setAddedGuests] = useState([]);
   const [extraApartPairs, setExtraApartPairs] = useState([]);
@@ -125,28 +169,25 @@ export default function App() {
     const urlPlanId = new URLSearchParams(window.location.search).get('planId');
     if (urlPlanId) {
       handleLoadSavedPlan(urlPlanId);
-    } else {
-      handleInitialSolve();
     }
   }, []);
 
   const guestMap = useMemo(() => {
     const map = new Map();
-    for (const g of demoDataset.guests) map.set(g.guest_id, g);
-    for (const g of demoDataset.simulated_late_rsvp?.guests || []) map.set(g.guest_id, g);
+    for (const g of baseDataset.guests) map.set(g.guest_id, g);
+    for (const g of baseDataset.simulated_late_rsvp?.guests || []) map.set(g.guest_id, g);
     for (const g of addedGuests) map.set(g.guest_id, g);
     return map;
-  }, [addedGuests]);
+  }, [baseDataset, addedGuests]);
 
   const tableMap = useMemo(
-    () => new Map(demoDataset.tables.map((t) => [t.table_id, t])),
-    []
+    () => new Map(baseDataset.tables.map((t) => [t.table_id, t])),
+    [baseDataset]
   );
 
-  // Keep dataset synced with previously added families so chained late RSVPs retain all metadata & wheelchair counts
   const activeDataset = useMemo(
-    () => buildDatasetWithAdditions(addedGuests, extraApartPairs),
-    [addedGuests, extraApartPairs]
+    () => buildDatasetWithAdditions(baseDataset, addedGuests, extraApartPairs),
+    [baseDataset, addedGuests, extraApartPairs]
   );
 
   const existingFamilies = useMemo(() => {
@@ -160,8 +201,8 @@ export default function App() {
   }, [activeDataset]);
 
   const allKeepApartPairs = useMemo(
-    () => [...demoDataset.constraints.keep_apart_pairs, ...extraApartPairs],
-    [extraApartPairs]
+    () => [...(baseDataset.constraints?.keep_apart_pairs || []), ...extraApartPairs],
+    [baseDataset, extraApartPairs]
   );
 
   const guestToTable = useMemo(() => {
@@ -232,7 +273,7 @@ export default function App() {
     if (!q || !solution?.assignments) return null;
 
     const matchingTables = new Set();
-    for (const table of demoDataset.tables) {
+    for (const table of baseDataset.tables) {
       if (
         table.table_id.toLowerCase().includes(q) ||
         table.label.toLowerCase().includes(q) ||
@@ -255,13 +296,14 @@ export default function App() {
       }
     }
     return matchingTables;
-  }, [searchQuery, solution, guestMap]);
+  }, [searchQuery, solution, guestMap, baseDataset.tables]);
 
   function hydrateSavedPlan(res) {
+    const resolvedBase = res.base_dataset || demoDataset;
     const hydratedAdded = Array.isArray(res.added_guests) ? res.added_guests : [];
     const hydratedPairs = Array.isArray(res.extra_apart_pairs) ? res.extra_apart_pairs : [];
     const seatedSet = new Set(Object.values(res.assignments || {}).flat());
-    const presetGuests = demoDataset.simulated_late_rsvp?.guests || [];
+    const presetGuests = resolvedBase.simulated_late_rsvp?.guests || [];
     const hasPreset = presetGuests.some((pg) => seatedSet.has(pg.guest_id));
 
     const mergedAdded = new Map(hydratedAdded.map((g) => [g.guest_id, g]));
@@ -274,11 +316,14 @@ export default function App() {
     }
     const finalAdded = [...mergedAdded.values()];
 
+    setBaseDataset(resolvedBase);
     setSolution(res);
     setAddedGuests(finalAdded);
     setExtraApartPairs(hydratedPairs);
     setPresetApplied(hasPreset);
     setShowMovedDetails(false);
+    setHallEmptiedNotice(false);
+    setScreen('workspace');
 
     if (res.churn_summary) {
       const targetIds = new Set(finalAdded.map((g) => g.guest_id));
@@ -317,36 +362,82 @@ export default function App() {
         return;
       }
 
-      throw new Error(`Saved plan '${planId}' was not found locally. Generated a fresh seating plan instead.`);
+      throw new Error(`Saved plan '${planId}' was not found locally.`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : `Failed to load plan '${planId}'`;
-      await handleInitialSolve(msg);
+      setError(err instanceof Error ? err.message : `Failed to load plan '${planId}'`);
+      syncUrlPlanId(null);
+      setScreen('intake');
     } finally {
       setLoading(false);
     }
   }
 
-  async function handleInitialSolve(preserveError = '') {
+  async function handleAllocateDataset(targetDataset) {
     setLoading(true);
-    setError(preserveError);
+    setError('');
     try {
-      const res = await solveSeating(demoDataset);
+      const res = await solveSeating(targetDataset);
+      setBaseDataset(targetDataset);
       setSolution(res);
       setAddedGuests([]);
       setExtraApartPairs([]);
       setPresetApplied(false);
       setLastRsvpInfo(null);
       setShowMovedDetails(false);
-      if (filterTier === 'changed') setFilterTier('all');
+      setHallEmptiedNotice(false);
+      setFilterTier('all');
+      setSearchQuery('');
+      setSelectedTableId(targetDataset.tables[0]?.table_id || 'T01');
+      setActiveTab('tables');
+      setScreen('workspace');
       if (res.planId) {
         syncUrlPlanId(res.planId);
-        saveLocalPlanSnapshot(res.planId, res, [], []);
+        saveLocalPlanSnapshot(res.planId, res, targetDataset, [], []);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to solve seating');
+      setError(err instanceof Error ? err.message : 'Failed to allocate seating');
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleViewEmptyHall() {
+    const emptyDs = createEmptyHallDataset(demoDataset.tables);
+    const emptyAssignments = createEmptyAssignments(demoDataset.tables);
+    const emptyAudit = auditPlanLocal(emptyDs, emptyAssignments);
+    setBaseDataset(emptyDs);
+    setSolution(emptyAudit);
+    setAddedGuests([]);
+    setExtraApartPairs([]);
+    setPresetApplied(false);
+    setLastRsvpInfo(null);
+    setShowMovedDetails(false);
+    setFilterTier('all');
+    setSearchQuery('');
+    setSelectedTableId('T01');
+    setActiveTab('tables');
+    setScreen('workspace');
+    syncUrlPlanId(null);
+  }
+
+  function handleConfirmEmptyHall() {
+    const emptyDs = createEmptyHallDataset(demoDataset.tables);
+    const emptyAssignments = createEmptyAssignments(demoDataset.tables);
+    const emptyAudit = auditPlanLocal(emptyDs, emptyAssignments);
+    setBaseDataset(emptyDs);
+    setSolution(emptyAudit);
+    setAddedGuests([]);
+    setExtraApartPairs([]);
+    setPresetApplied(false);
+    setLastRsvpInfo(null);
+    setShowMovedDetails(false);
+    setFilterTier('all');
+    setSearchQuery('');
+    setError('');
+    setConfirmEmptyOpen(false);
+    setHallEmptiedNotice(true);
+    syncUrlPlanId(null);
+    setScreen('intake');
   }
 
   function applyLateRsvpResult(res, customFamily = null) {
@@ -354,7 +445,7 @@ export default function App() {
       ? res.added_guests
       : customFamily
         ? []
-        : demoDataset.simulated_late_rsvp?.guests || [];
+        : baseDataset.simulated_late_rsvp?.guests || [];
 
     const mergedMap = new Map(addedGuests.map((g) => [g.guest_id, g]));
     for (const g of newGuests) mergedMap.set(g.guest_id, g);
@@ -390,7 +481,7 @@ export default function App() {
 
     if (res.planId) {
       syncUrlPlanId(res.planId);
-      saveLocalPlanSnapshot(res.planId, res, nextAddedGuests, nextExtraPairs);
+      saveLocalPlanSnapshot(res.planId, res, baseDataset, nextAddedGuests, nextExtraPairs);
     }
 
     const targetIds = new Set(newGuests.map((g) => g.guest_id));
@@ -416,7 +507,7 @@ export default function App() {
   }
 
   async function handleSimulatePresetLateRsvp() {
-    if (!solution?.assignments || presetApplied || loading) return;
+    if (!solution?.assignments || presetApplied || loading || !baseDataset.simulated_late_rsvp) return;
     setLoading(true);
     setError('');
     try {
@@ -475,7 +566,7 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const nextDataset = buildDatasetWithAdditions(nextAddedGuests, nextExtraPairs);
+      const nextDataset = buildDatasetWithAdditions(baseDataset, nextAddedGuests, nextExtraPairs);
       const res = await syncPlanChanges(nextDataset, solution.assignments);
       setAddedGuests(nextAddedGuests);
       setExtraApartPairs(nextExtraPairs);
@@ -485,7 +576,7 @@ export default function App() {
       }
       if (res.planId) {
         syncUrlPlanId(res.planId);
-        saveLocalPlanSnapshot(res.planId, res, nextAddedGuests, nextExtraPairs);
+        saveLocalPlanSnapshot(res.planId, res, baseDataset, nextAddedGuests, nextExtraPairs);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update family name');
@@ -506,13 +597,13 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const nextDataset = buildDatasetWithAdditions(nextAddedGuests, extraApartPairs);
+      const nextDataset = buildDatasetWithAdditions(baseDataset, nextAddedGuests, extraApartPairs);
       const res = await syncPlanChanges(nextDataset, solution.assignments);
       setAddedGuests(nextAddedGuests);
       setSolution(res);
       if (res.planId) {
         syncUrlPlanId(res.planId);
-        saveLocalPlanSnapshot(res.planId, res, nextAddedGuests, extraApartPairs);
+        saveLocalPlanSnapshot(res.planId, res, baseDataset, nextAddedGuests, extraApartPairs);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update member name');
@@ -535,7 +626,7 @@ export default function App() {
     setLoading(true);
     setError('');
     try {
-      const nextDataset = buildDatasetWithAdditions(nextAddedGuests, nextExtraPairs);
+      const nextDataset = buildDatasetWithAdditions(baseDataset, nextAddedGuests, nextExtraPairs);
       const res = await syncPlanChanges(nextDataset, nextAssignments);
       setAddedGuests(nextAddedGuests);
       setExtraApartPairs(nextExtraPairs);
@@ -563,7 +654,7 @@ export default function App() {
       }
       if (res.planId) {
         syncUrlPlanId(res.planId);
-        saveLocalPlanSnapshot(res.planId, res, nextAddedGuests, nextExtraPairs);
+        saveLocalPlanSnapshot(res.planId, res, baseDataset, nextAddedGuests, nextExtraPairs);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete guests from family');
@@ -613,34 +704,38 @@ export default function App() {
     }
   }
 
-  const totalSeats = useMemo(
-    () => demoDataset.tables.reduce((sum, t) => sum + t.capacity, 0),
-    []
-  );
-  const totalWheelchairSlots = useMemo(
-    () =>
-      demoDataset.tables
-        .filter((t) => t.wheelchair_accessible)
-        .reduce((sum, t) => sum + (t.max_wheelchairs || 0), 0),
-    []
-  );
+  if (screen === 'intake') {
+    return (
+      <IntakePage
+        tables={demoDataset.tables}
+        hallEmptiedNotice={hallEmptiedNotice}
+        loading={loading}
+        error={error}
+        onClearError={() => setError('')}
+        onAllocateDataset={handleAllocateDataset}
+        onViewEmptyHall={handleViewEmptyHall}
+      />
+    );
+  }
 
-  const seatedCount = useMemo(
-    () => Object.values(solution?.assignments || {}).reduce((sum, gids) => sum + gids.length, 0),
-    [solution]
+  const totalSeats = baseDataset.tables.reduce((sum, t) => sum + t.capacity, 0);
+  const totalWheelchairSlots = baseDataset.tables
+    .filter((t) => t.wheelchair_accessible)
+    .reduce((sum, t) => sum + (t.max_wheelchairs || 0), 0);
+
+  const seatedCount = Object.values(solution?.assignments || {}).reduce(
+    (sum, gids) => sum + gids.length,
+    0
   );
-  const usedWheelchairSlots = useMemo(() => {
-    let count = 0;
-    for (const gids of Object.values(solution?.assignments || {})) {
-      for (const gid of gids) {
-        if (guestMap.get(gid)?.requires_wheelchair) count += 1;
-      }
+  let usedWheelchairSlots = 0;
+  for (const gids of Object.values(solution?.assignments || {})) {
+    for (const gid of gids) {
+      if (guestMap.get(gid)?.requires_wheelchair) usedWheelchairSlots += 1;
     }
-    return count;
-  }, [solution, guestMap]);
+  }
 
   const hasLateChanges = addedGuests.length > 0 || presetApplied;
-  const selectedTable = tableMap.get(selectedTableId) || demoDataset.tables[0];
+  const selectedTable = tableMap.get(selectedTableId) || baseDataset.tables[0];
   const seatedAtSelected = solution?.assignments?.[selectedTable.table_id] || [];
   const metrics = solution?.metrics;
   const movedDetails =
@@ -659,9 +754,34 @@ export default function App() {
             <h1 className="text-base font-bold tracking-tight sm:text-lg">
               Shaadi Seating Planner
             </h1>
+            <p className="text-xs text-slate-300">{baseDataset.event.title}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-tour="scan-btn"
+              onClick={() => {
+                setHallEmptiedNotice(false);
+                setScreen('intake');
+              }}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Import / New List
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setConfirmEmptyOpen(true)}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-md border border-rose-400/60 bg-transparent px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/15 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Empty Hall
+            </button>
+
             {solution?.planId && (
               <button
                 type="button"
@@ -687,11 +807,13 @@ export default function App() {
             {hasLateChanges && (
               <button
                 type="button"
-                onClick={() => handleInitialSolve('')}
+                data-tour="generate-btn"
+                onClick={() => handleAllocateDataset(baseDataset)}
                 disabled={loading}
-                className="rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {loading ? 'Working...' : 'Reset to 400 guests'}
+                <RotateCcw className="h-3.5 w-3.5" />
+                {loading ? 'Working...' : `Reset (${baseDataset.guests.length})`}
               </button>
             )}
 
@@ -706,19 +828,21 @@ export default function App() {
               Add Custom Family
             </button>
 
-            <button
-              type="button"
-              data-tour="late-rsvp-btn"
-              onClick={handleSimulatePresetLateRsvp}
-              disabled={loading || presetApplied}
-              className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading
-                ? 'Seating...'
-                : presetApplied
-                  ? 'Chawla family seated'
-                  : 'Simulate Late RSVP (+6 Chawla)'}
-            </button>
+            {baseDataset.simulated_late_rsvp && (
+              <button
+                type="button"
+                data-tour="late-rsvp-btn"
+                onClick={handleSimulatePresetLateRsvp}
+                disabled={loading || presetApplied}
+                className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading
+                  ? 'Seating...'
+                  : presetApplied
+                    ? 'Chawla family seated'
+                    : 'Simulate Late RSVP (+6 Chawla)'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -762,15 +886,35 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-[1320px] space-y-4 px-4 py-5 sm:px-6">
-        {/* Single-Line Clean Summary Bar */}
-        <section data-tour="summary-bar" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#D5D9D9] bg-white px-4 py-3 text-xs">
+        {/* Empty Hall Notice when viewing 0/450 empty tables */}
+        {seatedCount === 0 && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#007185]/40 bg-[#F2F9FA] px-4 py-3 text-xs text-[#0F1111]">
+            <span>
+              <strong>The hall is currently empty (0 of {totalSeats} seats occupied).</strong> Upload a
+              spreadsheet or enter guests manually to allocate tables for your wedding.
+            </span>
+            <button
+              type="button"
+              onClick={() => setScreen('intake')}
+              className="rounded-md bg-[#FF9900] px-3.5 py-1.5 font-bold text-[#0F1111] hover:bg-[#F3A847]"
+            >
+              Upload or Enter Guests
+            </button>
+          </section>
+        )}
+
+                {/* Single-Line Clean Summary Bar */}
+        <section
+          data-tour="summary-bar"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#D5D9D9] bg-white px-4 py-3 text-xs"
+        >
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <span>
               Seated:{' '}
               <strong className="text-[#0F1111]">
                 {metrics?.total_guests_seated ?? 0} of {totalSeats}
               </strong>{' '}
-              ({demoDataset.tables.length} tables)
+              ({baseDataset.tables.length} tables)
             </span>
             <span>
               Warm preferences met:{' '}
@@ -909,7 +1053,7 @@ export default function App() {
           </section>
         )}
 
-        {/* Custom RSVP Families Management (Edit Name & Delete Selected Count) */}
+        {/* Custom RSVP Families Management */}
         {customLateFamilies.length > 0 && (
           <CustomRsvpManager
             families={customLateFamilies}
@@ -923,11 +1067,11 @@ export default function App() {
           />
         )}
 
-        {/* Zone Filter Bar (only on Seating Plan & Map) */}
+        {/* Zone Filter Bar */}
         {activeTab !== 'rules' && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {[
-              { id: 'all', label: 'All tables (45)' },
+              { id: 'all', label: `All tables (${baseDataset.tables.length})` },
               { id: 'warm', label: 'Warm (18)' },
               { id: 'moderate', label: 'Moderate (17)' },
               { id: 'draughty', label: 'Breeze (10)' },
@@ -967,7 +1111,7 @@ export default function App() {
             <div data-tour="table-grid" className="lg:col-span-8">
               {activeTab === 'tables' ? (
                 <TableDirectory
-                  tables={demoDataset.tables}
+                  tables={baseDataset.tables}
                   assignments={solution?.assignments || {}}
                   guestMap={guestMap}
                   selectedTableId={selectedTable.table_id}
@@ -980,7 +1124,7 @@ export default function App() {
                 />
               ) : (
                 <Floorplan2D
-                  tables={demoDataset.tables}
+                  tables={baseDataset.tables}
                   assignments={solution?.assignments || {}}
                   selectedTableId={selectedTable.table_id}
                   onSelectTable={setSelectedTableId}
@@ -1026,6 +1170,42 @@ export default function App() {
         remainingWheelchairSlots={Math.max(0, totalWheelchairSlots - usedWheelchairSlots)}
         totalWheelchairSlots={totalWheelchairSlots}
       />
+
+      {/* Empty Hall Confirmation Modal */}
+      {confirmEmptyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-lg border border-[#D5D9D9] bg-white p-5 shadow-xl">
+            <h2 className="text-sm font-bold text-[#0F1111]">Empty the Wedding Hall?</h2>
+            <p className="mt-2 text-xs text-[#565959]">
+              This will clear all <strong>{seatedCount}</strong> seated guests across the{' '}
+              <strong>{baseDataset.tables.length} tables</strong> so you can reuse the hall for your
+              next wedding.
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmEmptyOpen(false)}
+                className="rounded-md border border-[#D5D9D9] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0F1111] hover:bg-[#F7FAFA]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmEmptyHall}
+                className="rounded-md bg-[#B12704] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#991F02]"
+              >
+                Empty Hall &amp; Start Next Wedding
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <OnboardingTour />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { auditPlanLocal, solveInitialLocal, solveLateRsvpLocal } from './solver/localSolver';
+import { parseSpreadsheetFileLocally } from './utils/spreadsheetParser';
 
 /**
  * API client for Shaadi Seating Revolver.
@@ -115,4 +116,51 @@ export async function syncPlanChanges(dataset, updatedAssignments) {
     });
   }
   return auditPlanLocal(dataset, updatedAssignments);
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Scan and normalize a guest spreadsheet (.csv, .xlsx, or image/PDF via AWS /scan).
+ * Falls back cleanly to local CSV/XLSX parsing when offline or if /scan is not deployed.
+ */
+export async function scanGuestSheet(file) {
+  const filename = file.name || 'guests.csv';
+  const ext = filename.includes('.') ? filename.split('.').pop().toLowerCase() : 'csv';
+
+  if (isLiveBackendConfigured()) {
+    try {
+      const isCsvText = ['csv', 'tsv', 'txt'].includes(ext);
+      const body = isCsvText
+        ? { filename, csv_text: await file.text() }
+        : { filename, content_base64: arrayBufferToBase64(await file.arrayBuffer()) };
+
+      const response = await fetch(`${API_BASE_URL}/scan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      if (response.ok) {
+        return await response.json();
+      }
+      if (response.status !== 404 && !['csv', 'tsv', 'txt', 'xlsx'].includes(ext)) {
+        throw new Error(await parseErrorResponse(response));
+      }
+    } catch (err) {
+      if (!['csv', 'tsv', 'txt', 'xlsx'].includes(ext)) {
+        throw err;
+      }
+    }
+  }
+
+  return parseSpreadsheetFileLocally(file);
 }
