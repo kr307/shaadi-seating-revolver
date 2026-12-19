@@ -734,6 +734,7 @@ export default function App() {
                 <button
                   key={tab.id}
                   type="button"
+                  data-tour={`tab-${tab.id}`}
                   onClick={() => setActiveTab(tab.id)}
                   className={`border-b-2 px-3 py-2.5 transition-colors ${
                     activeTab === tab.id
@@ -963,7 +964,7 @@ export default function App() {
           />
         ) : (
           <section data-tour="floorplan" className="grid gap-5 lg:grid-cols-12">
-            <div className="lg:col-span-8">
+            <div data-tour="table-grid" className="lg:col-span-8">
               {activeTab === 'tables' ? (
                 <TableDirectory
                   tables={demoDataset.tables}
@@ -991,7 +992,7 @@ export default function App() {
               )}
             </div>
 
-            <div className="lg:col-span-4">
+            <div data-tour="table-inspector" className="lg:col-span-4">
               <TableInspector
                 table={selectedTable}
                 seatedGuestIds={seatedAtSelected}

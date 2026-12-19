@@ -3,8 +3,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  LayoutGrid,
   Link2,
+  ListChecks,
   Map,
+  MousePointerClick,
+  PanelRight,
   ShieldCheck,
   Sparkles,
   UserPlus,
@@ -18,10 +22,10 @@ const DEFAULT_STEPS = [
   {
     id: "welcome",
     selector: null,
-    badge: "30-Second Judge Walkthrough",
+    badge: "Quick Judge Walkthrough",
     title: "Welcome to Shaadi Seating Planner",
     description:
-      "An AWS serverless constraint solver built for chaotic Indian wedding seating—placing 400+ guests across 45 tables while respecting family clusters, elders, wheelchairs, thermal zones, and family feuds.",
+      "An AWS serverless constraint solver for chaotic Indian wedding seating—placing 400+ guests across 45 tables while respecting family clusters, elders, wheelchairs, thermal zones, and family feuds.",
     highlights: [
       "Zero split families & zero keep-apart conflicts",
       "Minimal-churn re-solving when surprise RSVPs arrive",
@@ -30,67 +34,106 @@ const DEFAULT_STEPS = [
     Icon: Sparkles,
   },
   {
-    id: "summary",
-    selector: '[data-tour="summary-bar"]',
-    badge: "Step 1 · Live Audit & Search",
-    title: "Real-Time Metrics & Instant Lookup",
+    id: "tab-tables",
+    selector: '[data-tour="tab-tables"]',
+    badge: "Tab 1 · Seating Plan",
+    title: "Seating Plan Directory",
     description:
-      "Track total seated guests, warm-table preferences satisfied, and hard rule conflicts at a glance—or search any guest, family name, table ID (like T01), or 'wheelchair' to highlight matches.",
+      "Your default command view—lists all 45 tables grouped by thermal zone (Warm, Moderate, Breeze) with live occupancy, wheelchair icons, and open seat indicators.",
     highlights: [
-      "Verifies 0 hard violations on every cloud solve",
-      "Tracks exact guests moved after any late RSVP",
+      "Use the zone filter chips below to isolate Warm or Wheelchair tables",
+      "Search any guest, family, or table ID (like T01) from the summary bar",
     ],
-    Icon: ShieldCheck,
+    Icon: LayoutGrid,
   },
   {
-    id: "floorplan",
-    selector: '[data-tour="floorplan"]',
-    badge: "Step 2 · Venue Intelligence",
-    title: "Tables, Thermal Zones & Inspector",
+    id: "tab-map",
+    selector: '[data-tour="tab-map"]',
+    badge: "Tab 2 · Floorplan Map",
+    title: "2D Spatial Floorplan Map",
     description:
-      "Filter by Warm, Moderate, Breeze, or Wheelchair-accessible tables, or switch to Floorplan Map to inspect spatial zones. Click any table to view its seated families and active rules.",
+      "Switch here to see the physical hall layout relative to the Stage/Mandap, indoor heater canopy, and AC breeze zones—making it easy to verify why elders and wheelchairs sit where they do.",
     highlights: [
-      "Elders & warm-preference guests stay out of AC breeze zones",
-      "Wheelchair guests strictly stay within accessible table limits",
+      "Color-coded thermal zones and stage proximity",
+      "Highlights tables affected by late RSVPs or search queries",
     ],
     Icon: Map,
   },
   {
+    id: "tab-rules",
+    selector: '[data-tour="tab-rules"]',
+    badge: "Tab 3 · Rules & Conflicts",
+    title: "Rules & Conflict Audit",
+    description:
+      "Full transparency for planners and judges: inspect every hard keep-apart rule, verify 0 violations, and click any table badge to jump straight to that table.",
+    highlights: [
+      "Audits every family feud and keep-apart pair",
+      "Confirms 0 split families and 0 hard constraint breaks",
+    ],
+    Icon: ListChecks,
+  },
+  {
+    id: "table-grid",
+    selector: '[data-tour="table-grid"]',
+    badge: "Interactive · Left Panel",
+    title: "Click Any Table to Inspect Its Seats",
+    description:
+      "Each card represents a table (T01–T45) with numbered seats, teal wheelchair badges, and open-seat highlights. Click any table card—like T01 or T04—to load its full guest roster on the right.",
+    highlights: [
+      "Teal wheelchair icons mark accessible seats in use",
+      "Green 'open' tags show available capacity at a glance",
+    ],
+    Icon: MousePointerClick,
+  },
+  {
+    id: "table-inspector",
+    selector: '[data-tour="table-inspector"]',
+    badge: "Interactive · Right Panel",
+    title: "Live Table & Guest Inspector",
+    description:
+      "Shows every guest seated at your selected table—including family side, elder/wheelchair flags, dietary preference (VEG/Non-Veg), and clickable keep-apart links (e.g. 'Kept apart from Nikhil Joshi at T36').",
+    highlights: [
+      "Tracks exact seated count and wheelchair slot usage (e.g. 2 of 2)",
+      "Click any blue table link inside a guest card to jump straight there",
+    ],
+    Icon: PanelRight,
+  },
+  {
     id: "late-rsvp",
     selector: '[data-tour="late-rsvp-btn"]',
-    badge: "Step 3 · Minimal-Churn Engine",
+    badge: "Minimal-Churn Engine",
     title: "Simulate a Last-Minute RSVP (+6 Chawla)",
     description:
-      "Click here to seat a surprise 6-member family (including elders & wheelchair needs) via AWS Step Functions without scrambling the hall—nearly all 400 original guests stay in their exact seats.",
+      "Seats a surprise 6-member family (with elders & wheelchair needs) via AWS Step Functions without scrambling the hall—nearly all 400 original guests stay in their exact seats.",
     highlights: [
       "Displays an expandable churn diff showing who moved and where",
-      "Automatically jumps to the table hosting the new family",
+      "Automatically selects the table hosting the new family",
     ],
     Icon: UserPlus,
   },
   {
     id: "custom-rsvp",
     selector: '[data-tour="custom-rsvp-btn"]',
-    badge: "Step 4 · Custom Families & Constraints",
+    badge: "Custom Constraints",
     title: "Add Any Custom Family & Feuds",
     description:
-      "Create your own late-RSVP family with specific guest counts, wheelchair needs, warm-table preferences, and families to keep apart—all validated pre-flight before solving.",
+      "Create your own late-RSVP family with guest counts, wheelchair needs, warm-table preferences, and families to avoid—validated pre-flight before solving.",
     highlights: [
       "Supports chained late RSVPs without splitting prior families",
-      "Pre-flight guards catch seat or wheelchair overflows early",
+      "Catches seat or wheelchair overflows before running the solver",
     ],
     Icon: Users,
   },
   {
-    id: "rules-and-share",
+    id: "share",
     selector: '[data-tour="share-btn"]',
-    badge: "Step 5 · Share & Audit",
-    title: "Shareable AWS Links & Conflict Audit",
+    badge: "Cloud Persistence",
+    title: "Copy Shareable AWS Plan Link",
     description:
-      "Every solve saves to DynamoDB with a unique planId in the URL. Copy the shareable link to reload the exact plan anywhere, or open the Rules & Conflicts tab to inspect every keep-apart pair.",
+      "Every solve is saved to DynamoDB under a unique planId in the URL. Share this link so anyone can reload the exact seating chart and churn state instantly.",
     highlights: [
-      "Backed by API Gateway, Step Functions, Lambda & DynamoDB",
-      "Replay this walkthrough anytime using the Quick Tour button",
+      "Powered by API Gateway, Step Functions, Lambda & DynamoDB",
+      "Replay this walkthrough anytime via the bottom-right Quick Tour button",
     ],
     Icon: Link2,
   },
@@ -110,11 +153,17 @@ export default function OnboardingTour({
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === steps.length - 1;
 
-  // Auto-launch once on first visit
+  // Auto-launch once on first visit (or always on localhost / ?tour=1)
   useEffect(() => {
     if (!autoStart) return;
     try {
-      if (!window.localStorage.getItem(STORAGE_KEY)) {
+      const isLocalhost =
+        window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1";
+      const forceTour =
+        new URLSearchParams(window.location.search).get("tour") === "1";
+
+      if (isLocalhost || forceTour || !window.localStorage.getItem(STORAGE_KEY)) {
         const timer = window.setTimeout(() => setIsOpen(true), 500);
         return () => window.clearTimeout(timer);
       }
@@ -156,7 +205,7 @@ export default function OnboardingTour({
     setStepIndex((i) => Math.max(i - 1, 0));
   }, []);
 
-  // Measure highlighted target element (gracefully falls back to centered card if absent)
+  // Measure highlighted target element (falls back to centered card if not visible)
   const measureTarget = useCallback(() => {
     if (!isOpen || !currentStep?.selector) {
       setTargetRect(null);
@@ -236,6 +285,26 @@ export default function OnboardingTour({
 
     const spaceBelow = window.innerHeight - targetRect.bottom;
     const spaceAbove = targetRect.top;
+    const spaceLeft = targetRect.left;
+    const spaceRight = window.innerWidth - targetRect.right;
+
+    // For tall side panels (like the left grid or right inspector), dock beside them if possible
+    if (targetRect.height > window.innerHeight * 0.55) {
+      if (spaceLeft >= cardWidth + gap + 16) {
+        return {
+          top: `${Math.max(24, Math.min(targetRect.top + 24, window.innerHeight - estCardHeight - 24))}px`,
+          left: `${targetRect.left - cardWidth - gap}px`,
+          width: `${cardWidth}px`,
+        };
+      }
+      if (spaceRight >= cardWidth + gap + 16) {
+        return {
+          top: `${Math.max(24, Math.min(targetRect.top + 24, window.innerHeight - estCardHeight - 24))}px`,
+          left: `${targetRect.right + gap}px`,
+          width: `${cardWidth}px`,
+        };
+      }
+    }
 
     let top;
     if (spaceBelow >= estCardHeight + gap) {
@@ -256,7 +325,6 @@ export default function OnboardingTour({
 
   return (
     <>
-      {/* Floating replay button matching the AWS header theme */}
       {showFloatingTrigger && !isOpen && (
         <button
           type="button"
@@ -276,7 +344,6 @@ export default function OnboardingTour({
           aria-modal="true"
           aria-labelledby="shaadi-tour-title"
         >
-          {/* Click-outside backdrop */}
           <div
             className="fixed inset-0 transition-opacity duration-200"
             style={{
@@ -286,7 +353,6 @@ export default function OnboardingTour({
             onClick={() => closeTour(true)}
           />
 
-          {/* Spotlight cutout ring when target element exists */}
           {targetRect && (
             <div
               className="pointer-events-none fixed rounded-lg ring-2 ring-[#FF9900] transition-all duration-300 ease-out"
@@ -300,12 +366,10 @@ export default function OnboardingTour({
             />
           )}
 
-          {/* Tour Card */}
           <div
             className="fixed z-50 w-[min(400px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[#D5D9D9] bg-white text-[#0F1111] shadow-2xl transition-all duration-300"
             style={getCardStyle()}
           >
-            {/* Top progress bar */}
             <div className="h-1.5 w-full bg-[#EAEDED]">
               <div
                 className="h-full bg-[#FF9900] transition-all duration-300"
@@ -314,7 +378,6 @@ export default function OnboardingTour({
             </div>
 
             <div className="p-5">
-              {/* Header row */}
               <div className="flex items-start justify-between gap-3">
                 <div className="inline-flex items-center gap-1.5 rounded-full border border-[#FF9900]/40 bg-[#FFF8F3] px-3 py-1 text-[11px] font-semibold text-[#C45500]">
                   <StepIcon className="h-3.5 w-3.5 text-[#FF9900]" />
@@ -330,7 +393,6 @@ export default function OnboardingTour({
                 </button>
               </div>
 
-              {/* Title & Description */}
               <h3
                 id="shaadi-tour-title"
                 className="mt-3 text-base font-bold tracking-tight text-[#0F1111]"
@@ -341,7 +403,6 @@ export default function OnboardingTour({
                 {currentStep.description}
               </p>
 
-              {/* Key Highlights */}
               {Array.isArray(currentStep.highlights) && currentStep.highlights.length > 0 && (
                 <ul className="mt-3 space-y-1.5 rounded-lg border border-[#D5D9D9] bg-[#F7FAFA] p-3 text-xs text-[#0F1111]">
                   {currentStep.highlights.map((item) => (
@@ -353,7 +414,6 @@ export default function OnboardingTour({
                 </ul>
               )}
 
-              {/* Footer Navigation */}
               <div className="mt-5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5" aria-label="Tour progress">
                   {steps.map((step, idx) => (
