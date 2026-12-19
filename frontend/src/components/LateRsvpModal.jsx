@@ -128,18 +128,21 @@ export default function LateRsvpModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E1A30]/55 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="late-rsvp-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !loading) onClose();
+      }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-lg border border-[#D5D9D9] bg-white shadow-xl">
-        <div className="flex items-center justify-between rounded-t-lg border-b border-[#EAEDED] bg-[#232F3E] px-5 py-3.5 text-white">
+      <div className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-lg border border-[#E5D8C5] bg-white shadow-xl">
+        <div className="flex items-center justify-between rounded-t-lg border-b-2 border-[#C8A355] bg-[#0E1A30] px-5 py-3.5 text-[#FAF3E8]">
           <div>
             <h2 id="late-rsvp-modal-title" className="text-sm font-bold">
               Custom Late-RSVP Families
             </h2>
-            <p className="text-[11px] text-slate-300">
+            <p className="text-[11px] text-amber-100/80">
               Add named family members, or edit and delete added families and individuals
             </p>
           </div>
@@ -147,21 +150,21 @@ export default function LateRsvpModal({
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+            className="rounded p-1 text-amber-100/80 hover:bg-white/10 hover:text-white"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex border-b border-[#EAEDED] bg-[#F7FAFA] px-5 text-xs font-semibold">
+        <div className="flex border-b border-[#EFE4D4] bg-[#FDF8F0] px-5 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setModalTab('add')}
             className={`border-b-2 px-3 py-2.5 transition-colors ${
               modalTab === 'add'
-                ? 'border-[#FF9900] text-[#0F1111]'
-                : 'border-transparent text-[#565959] hover:text-[#0F1111]'
+                ? 'border-[#C8A355] text-[#0E1A30]'
+                : 'border-transparent text-[#6B5344] hover:text-[#2A1810]'
             }`}
           >
             Add New Family
@@ -171,8 +174,8 @@ export default function LateRsvpModal({
             onClick={() => setModalTab('manage')}
             className={`border-b-2 px-3 py-2.5 transition-colors ${
               modalTab === 'manage'
-                ? 'border-[#FF9900] text-[#0F1111]'
-                : 'border-transparent text-[#565959] hover:text-[#0F1111]'
+                ? 'border-[#C8A355] text-[#0E1A30]'
+                : 'border-transparent text-[#6B5344] hover:text-[#2A1810]'
             }`}
           >
             Edit / Delete Added ({customLateFamilies.length})
@@ -197,30 +200,30 @@ export default function LateRsvpModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4 overflow-y-auto p-5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#EAEDED] bg-[#F7FAFA] px-3 py-2 text-[11px] text-[#565959]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#EFE4D4] bg-[#FDF8F0] px-3 py-2 text-[11px] text-[#6B5344]">
               <span>
                 Available seats:{' '}
-                <strong className="text-[#0F1111]">
+                <strong className="text-[#2A1810]">
                   {remainingSeats} / {totalCapacity}
                 </strong>
               </span>
               <span>
                 Available wheelchair slots:{' '}
-                <strong className="text-[#0F1111]">
+                <strong className="text-[#2A1810]">
                   {remainingWheelchairSlots} / {totalWheelchairSlots}
                 </strong>
               </span>
             </div>
 
             {formError && (
-              <div className="rounded-md border border-[#B12704]/40 bg-[#FDF3F2] px-3 py-2 text-[#B12704]">
+              <div className="rounded-md border border-[#9F1239]/40 bg-[#FFF1F2] px-3 py-2 text-[#9F1239]">
                 {formError}
               </div>
             )}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="sm:col-span-2">
-                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-family-name">
+                <label className="mb-1 block font-semibold text-[#2A1810]" htmlFor="new-family-name">
                   Family Name *
                 </label>
                 <input
@@ -230,19 +233,19 @@ export default function LateRsvpModal({
                   value={familyName}
                   onChange={(e) => setFamilyName(e.target.value)}
                   placeholder="e.g. Malhotra Cousins"
-                  className="w-full rounded-md border border-[#888C8C] px-3 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                  className="w-full rounded-md border border-[#B8A690] px-3 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-family-side">
+                <label className="mb-1 block font-semibold text-[#2A1810]" htmlFor="new-family-side">
                   Wedding Side
                 </label>
                 <select
                   id="new-family-side"
                   value={side}
                   onChange={(e) => setSide(e.target.value)}
-                  className="w-full rounded-md border border-[#888C8C] bg-white px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                  className="w-full rounded-md border border-[#B8A690] bg-white px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                 >
                   <option value="bride">Bride</option>
                   <option value="groom">Groom</option>
@@ -252,7 +255,7 @@ export default function LateRsvpModal({
 
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-guest-count">
+                <label className="mb-1 block font-semibold text-[#2A1810]" htmlFor="new-guest-count">
                   Guests
                 </label>
                 <input
@@ -262,12 +265,12 @@ export default function LateRsvpModal({
                   max={20}
                   value={guestCount}
                   onChange={(e) => handleGuestCountChange(e.target.value)}
-                  className="w-full rounded-md border border-[#888C8C] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                  className="w-full rounded-md border border-[#B8A690] px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-elder-count">
+                <label className="mb-1 block font-semibold text-[#2A1810]" htmlFor="new-elder-count">
                   Elders
                 </label>
                 <input
@@ -277,12 +280,12 @@ export default function LateRsvpModal({
                   max={guestCount}
                   value={elderCount}
                   onChange={(e) => handleElderCountChange(e.target.value)}
-                  className="w-full rounded-md border border-[#888C8C] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                  className="w-full rounded-md border border-[#B8A690] px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block font-semibold text-[#0F1111]" htmlFor="new-wc-count">
+                <label className="mb-1 block font-semibold text-[#2A1810]" htmlFor="new-wc-count">
                   Wheelchairs
                 </label>
                 <input
@@ -292,7 +295,7 @@ export default function LateRsvpModal({
                   max={guestCount}
                   value={wheelchairCount}
                   onChange={(e) => handleWheelchairCountChange(e.target.value)}
-                  className="w-full rounded-md border border-[#888C8C] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                  className="w-full rounded-md border border-[#B8A690] px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                 />
               </div>
             </div>
@@ -300,21 +303,21 @@ export default function LateRsvpModal({
             {/* Individual Family Member Names */}
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="font-semibold text-[#0F1111]">
+                <span className="font-semibold text-[#2A1810]">
                   Individual Member Names ({members.length})
                 </span>
-                <span className="text-[11px] text-[#565959]">
+                <span className="text-[11px] text-[#6B5344]">
                   Leave blank to auto-name from family
                 </span>
               </div>
 
-              <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-md border border-[#D5D9D9] bg-[#FAFAFA] p-2.5">
+              <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-md border border-[#E5D8C5] bg-[#FCF9F3] p-2.5">
                 {members.map((member, idx) => (
                   <div
                     key={idx}
-                    className="flex flex-wrap items-center gap-2 rounded border border-[#EAEDED] bg-white px-2.5 py-1.5"
+                    className="flex flex-wrap items-center gap-2 rounded border border-[#EFE4D4] bg-white px-2.5 py-1.5"
                   >
-                    <span className="w-5 shrink-0 text-[11px] font-semibold text-[#565959]">
+                    <span className="w-5 shrink-0 text-[11px] font-semibold text-[#6B5344]">
                       {idx + 1}.
                     </span>
                     <input
@@ -323,25 +326,25 @@ export default function LateRsvpModal({
                       value={member.name}
                       onChange={(e) => updateMember(idx, { name: e.target.value })}
                       placeholder={`Member ${idx + 1} name (e.g. Dada Rajendra)`}
-                      className="min-w-[140px] flex-1 rounded border border-[#D5D9D9] px-2 py-1 text-xs text-[#0F1111] focus:border-[#007185] focus:outline-none"
+                      className="min-w-[140px] flex-1 rounded border border-[#E5D8C5] px-2 py-1 text-xs text-[#2A1810] focus:border-[#0F766E] focus:outline-none"
                     />
-                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[#0F1111]">
+                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[#2A1810]">
                       <input
                         type="checkbox"
                         checked={member.is_elder}
                         onChange={(e) => updateMember(idx, { is_elder: e.target.checked })}
-                        className="h-3.5 w-3.5 accent-[#007185]"
+                        className="h-3.5 w-3.5 accent-[#0F766E]"
                       />
                       <span>Elder</span>
                     </label>
-                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[#0F1111]">
+                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[#2A1810]">
                       <input
                         type="checkbox"
                         checked={member.requires_wheelchair}
                         onChange={(e) =>
                           updateMember(idx, { requires_wheelchair: e.target.checked })
                         }
-                        className="h-3.5 w-3.5 accent-[#007185]"
+                        className="h-3.5 w-3.5 accent-[#0F766E]"
                       />
                       <span>Wheelchair</span>
                     </label>
@@ -350,23 +353,23 @@ export default function LateRsvpModal({
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-[#0F1111]">
+            <label className="flex items-center gap-2 text-xs text-[#2A1810]">
               <input
                 type="checkbox"
                 checked={prefersWarm}
                 onChange={(e) => setPrefersWarm(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#007185]"
+                className="h-3.5 w-3.5 accent-[#0F766E]"
               />
               <span>Prefers warm table (also avoids cold draught zones)</span>
             </label>
 
             <div>
               <div className="mb-1 flex items-center justify-between">
-                <label className="font-semibold text-[#0F1111]" htmlFor="avoid-family-filter">
+                <label className="font-semibold text-[#2A1810]" htmlFor="avoid-family-filter">
                   Keep Apart From Existing Families (optional)
                 </label>
                 {avoidFamilyIds.length > 0 && (
-                  <span className="text-[11px] font-semibold text-[#007185]">
+                  <span className="text-[11px] font-semibold text-[#0F766E]">
                     {avoidFamilyIds.length} selected
                   </span>
                 )}
@@ -377,29 +380,29 @@ export default function LateRsvpModal({
                 value={familyFilter}
                 onChange={(e) => setFamilyFilter(e.target.value)}
                 placeholder="Filter families by name or ID (e.g. Sharma, FAM_003)"
-                className="mb-2 w-full rounded-md border border-[#D5D9D9] px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:outline-none"
+                className="mb-2 w-full rounded-md border border-[#E5D8C5] px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:outline-none"
               />
-              <div className="max-h-32 divide-y divide-[#EAEDED] overflow-y-auto rounded-md border border-[#D5D9D9]">
+              <div className="max-h-32 divide-y divide-[#EFE4D4] overflow-y-auto rounded-md border border-[#E5D8C5]">
                 {filteredFamilies.length === 0 ? (
-                  <p className="p-2.5 text-center text-[11px] text-[#565959]">No matching families.</p>
+                  <p className="p-2.5 text-center text-[11px] text-[#6B5344]">No matching families.</p>
                 ) : (
                   filteredFamilies.map((fam) => {
                     const checked = avoidFamilyIds.includes(fam.family_id);
                     return (
                       <label
                         key={fam.family_id}
-                        className="flex cursor-pointer items-center justify-between px-3 py-1.5 hover:bg-[#F7FAFA]"
+                        className="flex cursor-pointer items-center justify-between px-3 py-1.5 hover:bg-[#FDF8F0]"
                       >
-                        <span className="flex items-center gap-2 text-[11px] text-[#0F1111]">
+                        <span className="flex items-center gap-2 text-[11px] text-[#2A1810]">
                           <input
                             type="checkbox"
                             checked={checked}
                             onChange={() => toggleAvoidFamily(fam.family_id)}
-                            className="h-3.5 w-3.5 accent-[#007185]"
+                            className="h-3.5 w-3.5 accent-[#0F766E]"
                           />
                           <span>{fam.family_name}</span>
                         </span>
-                        <span className="text-[10px] text-[#565959]">{fam.family_id}</span>
+                        <span className="text-[10px] text-[#6B5344]">{fam.family_id}</span>
                       </label>
                     );
                   })
@@ -407,19 +410,19 @@ export default function LateRsvpModal({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-[#EAEDED] pt-3">
+            <div className="flex items-center justify-end gap-2 border-t border-[#EFE4D4] pt-3">
               <button
                 type="button"
                 onClick={onClose}
                 disabled={loading}
-                className="rounded-md border border-[#D5D9D9] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0F1111] hover:bg-[#F7FAFA]"
+                className="rounded-md border border-[#E5D8C5] bg-white px-3.5 py-1.5 text-xs font-medium text-[#2A1810] hover:bg-[#FDF8F0]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={loading}
-                className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:opacity-60"
+                className="rounded-sm bg-[#C8A355] px-4 py-1.5 text-xs font-bold text-[#0E1A30] hover:bg-[#D5B46C] disabled:opacity-60"
               >
                 {loading ? 'Re-solving...' : 'Seat Late Family'}
               </button>

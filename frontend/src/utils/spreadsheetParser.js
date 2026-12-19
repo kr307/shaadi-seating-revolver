@@ -389,7 +389,7 @@ export function normalizeRowsToScannedDataset(rows, sourceType = 'csv', filename
     const needsWc = parseBool(getCell(row, 'wheelchair'));
     const prefersWarm = parseBool(getCell(row, 'warm')) || isElder;
     const prefersStage = parseBool(getCell(row, 'stage'));
-    const avoidDraught = isElder || needsWc;
+    const avoidDraught = isElder || ageGroup === 'child' || needsWc;
 
     const rawRole = getCell(row, 'role').toLowerCase();
     let role = 'relative';

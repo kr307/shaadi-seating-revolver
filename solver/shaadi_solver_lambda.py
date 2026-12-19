@@ -100,6 +100,7 @@ def _score_placement(
     table: dict[str, Any],
     weights: dict[str, Any],
     preferred_table_id: str | None = None,
+    current_occupied: int = 0,
 ) -> float:
     warm_prefs = sum(1 for g in unit_guests if g.get("prefers_warm_table"))
     elder_or_vip = any(g.get("role") in {"grandparent", "vip", "parent"} for g in unit_guests)
@@ -128,6 +129,16 @@ def _score_placement(
         score += 500.0
     elif any(g.get("preferred_table_id") == table.get("table_id") for g in unit_guests):
         score += 500.0
+
+    # Preserve wheelchair-accessible tables gently for wheelchair guests and avoid fragmenting seats
+    unit_wc = sum(1 for g in unit_guests if g.get("requires_wheelchair"))
+    if unit_wc == 0 and table.get("wheelchair_accessible"):
+        score -= 4.0
+
+    cap = max(1, int(table.get("capacity", 10)))
+    after = current_occupied + len(unit_guests)
+    if after == cap:
+        score += 2.0
 
     score += float(table.get("warmth_score", 5)) * (1.5 if warm_prefs > 0 else 0.3)
     return score
@@ -533,7 +544,12 @@ def solve_initial(dataset: dict[str, Any]) -> dict[str, Any]:
                 unit["guests"], table, assignments[table["table_id"]], guest_map, apart_lookup
             ):
                 continue
-            sc = _score_placement(unit["guests"], table, weights)
+            sc = _score_placement(
+                unit["guests"],
+                table,
+                weights,
+                current_occupied=len(assignments[table["table_id"]]),
+            )
             if sc > best_score:
                 best_score = sc
                 best_table = table

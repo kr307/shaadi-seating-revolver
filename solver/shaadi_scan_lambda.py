@@ -404,7 +404,7 @@ def _normalize_rows_to_dataset(
         needs_wc = _parse_bool(get_cell(row, "wheelchair"))
         prefers_warm = _parse_bool(get_cell(row, "warm")) or is_elder
         prefers_stage = _parse_bool(get_cell(row, "stage"))
-        avoid_draught = is_elder or needs_wc or prefers_warm
+        avoid_draught = is_elder or (age_group == "child") or needs_wc
 
         raw_role = get_cell(row, "role").lower()
         if raw_role in {"grandparent", "parent", "vip", "friend", "relative"}:

@@ -503,7 +503,7 @@ def build_dataset() -> dict:
             "event_id": "WED_WINTER_2026",
             "title": "Sharma-Kapoor Winter Wedding Reception",
             "season": "winter",
-            "venue_name": "Royal Courtyard & Shamiyana Grounds, Jaipur",
+            "venue_name": "Royal Courtyard & Shamiyana Grounds",
             "total_guests": len(guests),
             "notes": (
                 "400 confirmed guests across 45 tables (450 seats). Warm tables have high demand "

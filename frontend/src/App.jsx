@@ -19,7 +19,6 @@ import {
   solveSeating,
   syncPlanChanges,
 } from './api';
-import CustomRsvpManager from './components/CustomRsvpManager';
 import Floorplan2D from './components/Floorplan2D';
 import IntakePage from './components/IntakePage';
 import LateRsvpModal from './components/LateRsvpModal';
@@ -27,6 +26,7 @@ import OnboardingTour from './components/OnboardingTour';
 import RulesView from './components/RulesView';
 import TableDirectory from './components/TableDirectory';
 import TableInspector from './components/TableInspector';
+import { HeaderArchCurve, PageSideGarlands } from './components/WeddingDecor';
 import { auditPlanLocal } from './solver/localSolver';
 
 const LOCAL_PLAN_STORAGE_PREFIX = 'shaadi_plan_';
@@ -390,6 +390,7 @@ export default function App() {
       setSelectedTableId(targetDataset.tables[0]?.table_id || 'T01');
       setActiveTab('tables');
       setScreen('workspace');
+      window.scrollTo({ top: 0, behavior: 'instant' });
       if (res.planId) {
         syncUrlPlanId(res.planId);
         saveLocalPlanSnapshot(res.planId, res, targetDataset, [], []);
@@ -417,6 +418,7 @@ export default function App() {
     setSelectedTableId('T01');
     setActiveTab('tables');
     setScreen('workspace');
+    window.scrollTo({ top: 0, behavior: 'instant' });
     syncUrlPlanId(null);
   }
 
@@ -693,6 +695,104 @@ export default function App() {
     );
   }
 
+  async function handleUpdateTableGuest(guestId, patch) {
+    if (!solution?.assignments || loading) return;
+    const inBase = baseDataset.guests.some((g) => g.guest_id === guestId);
+    const inAdded = addedGuests.some((g) => g.guest_id === guestId);
+    if (!inBase && !inAdded) return;
+
+    const applyPatch = (g) => (g.guest_id === guestId ? { ...g, ...patch } : g);
+    const nextBaseDataset = inBase
+      ? { ...baseDataset, guests: baseDataset.guests.map(applyPatch) }
+      : baseDataset;
+    const nextAddedGuests = inAdded ? addedGuests.map(applyPatch) : addedGuests;
+
+    setLoading(true);
+    setError('');
+    try {
+      const nextDataset = buildDatasetWithAdditions(nextBaseDataset, nextAddedGuests, extraApartPairs);
+      const res = await syncPlanChanges(nextDataset, solution.assignments);
+      if (inBase) setBaseDataset(nextBaseDataset);
+      if (inAdded) setAddedGuests(nextAddedGuests);
+      setSolution(res);
+      if (res.planId) {
+        syncUrlPlanId(res.planId);
+        saveLocalPlanSnapshot(res.planId, res, nextBaseDataset, nextAddedGuests, extraApartPairs);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update guest details');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDeleteTableGuests(guestIdsToDelete) {
+    if (!solution?.assignments || loading || !guestIdsToDelete?.length) return;
+    const removedIds = new Set(guestIdsToDelete);
+
+    const nextBaseGuests = baseDataset.guests.filter((g) => !removedIds.has(g.guest_id));
+    const nextBaseGroups = (baseDataset.constraints?.keep_together_groups || [])
+      .map((grp) => ({
+        ...grp,
+        guest_ids: (grp.guest_ids || []).filter((id) => !removedIds.has(id)),
+      }))
+      .filter((grp) => grp.guest_ids.length > 0);
+    const nextBasePairs = (baseDataset.constraints?.keep_apart_pairs || []).filter(
+      (p) => !removedIds.has(p.guest_a) && !removedIds.has(p.guest_b)
+    );
+
+    const nextBaseDataset = {
+      ...baseDataset,
+      event: {
+        ...baseDataset.event,
+        total_guests: nextBaseGuests.length,
+      },
+      guests: nextBaseGuests,
+      constraints: {
+        ...baseDataset.constraints,
+        keep_together_groups: nextBaseGroups,
+        keep_apart_pairs: nextBasePairs,
+      },
+    };
+
+    const nextAddedGuests = addedGuests.filter((g) => !removedIds.has(g.guest_id));
+    const nextExtraPairs = extraApartPairs.filter(
+      (p) => !removedIds.has(p.guest_a) && !removedIds.has(p.guest_b)
+    );
+
+    const nextAssignments = {};
+    for (const [tid, gids] of Object.entries(solution.assignments)) {
+      nextAssignments[tid] = gids.filter((id) => !removedIds.has(id));
+    }
+
+    setLoading(true);
+    setError('');
+    try {
+      const nextDataset = buildDatasetWithAdditions(nextBaseDataset, nextAddedGuests, nextExtraPairs);
+      const res = await syncPlanChanges(nextDataset, nextAssignments);
+      setBaseDataset(nextBaseDataset);
+      setAddedGuests(nextAddedGuests);
+      setExtraApartPairs(nextExtraPairs);
+      setSolution(res);
+      if (!nextAddedGuests.some((g) => g.family_id === 'FAM_LATE_01')) {
+        setPresetApplied(false);
+      }
+      if (nextAddedGuests.length === 0) {
+        setLastRsvpInfo(null);
+        setShowMovedDetails(false);
+        if (filterTier === 'changed') setFilterTier('all');
+      }
+      if (res.planId) {
+        syncUrlPlanId(res.planId);
+        saveLocalPlanSnapshot(res.planId, res, nextBaseDataset, nextAddedGuests, nextExtraPairs);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove selected guests');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleCopyShareLink() {
     if (!solution?.planId) return;
     try {
@@ -746,15 +846,24 @@ export default function App() {
     0;
 
   return (
-    <div className="min-h-screen bg-[#F3F4F6] text-[#0F1111]">
-      {/* Amazon-style Top Bar */}
-      <header className="bg-[#232F3E] text-white">
-        <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div>
-            <h1 className="text-base font-bold tracking-tight sm:text-lg">
-              Shaadi Seating Planner
-            </h1>
-            <p className="text-xs text-slate-300">{baseDataset.event.title}</p>
+    <div className="relative min-h-screen overflow-x-clip bg-palace-wall text-[#1B2230]">
+      {/* Bespoke Midnight Navy Header with Curved Gold Architectural Silhouette */}
+      <header className="relative z-20 bg-[#0E1A30] text-[#FAF3E8]">
+        <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-4 px-4 pt-3.5 pb-2.5 sm:px-6">
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/swayamvaram-logo-header.png?v=2"
+              alt="SwayamVaram"
+              className="h-12 w-auto shrink-0 object-contain sm:h-14"
+            />
+            <div className="hidden border-l border-[#C8A355]/35 pl-3.5 sm:block">
+              <p className="font-serif text-sm font-medium tracking-wide text-[#FAF3E8]">
+                Shaadi aapki
+              </p>
+              <p className="font-serif text-xs italic tracking-wide text-[#DFC078]">
+                Zimmedari hamari
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -766,9 +875,9 @@ export default function App() {
                 setScreen('intake');
               }}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#C8A355]/45 bg-transparent px-3.5 py-1.5 text-xs font-medium text-[#FAF3E8] transition-colors hover:border-[#C8A355] hover:bg-white/5 disabled:opacity-50"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#C8A355]" />
               Import / New List
             </button>
 
@@ -776,7 +885,7 @@ export default function App() {
               type="button"
               onClick={() => setConfirmEmptyOpen(true)}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-md border border-rose-400/60 bg-transparent px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/15 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full border border-rose-300/35 bg-transparent px-3.5 py-1.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-500/10 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Empty Hall
@@ -788,7 +897,7 @@ export default function App() {
                 data-tour="share-btn"
                 onClick={handleCopyShareLink}
                 disabled={loading}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#C8A355]/45 bg-transparent px-3.5 py-1.5 text-xs font-medium text-[#FAF3E8] transition-colors hover:border-[#C8A355] hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {copiedLink ? (
                   <>
@@ -797,7 +906,7 @@ export default function App() {
                   </>
                 ) : (
                   <>
-                    <Link2 className="h-3.5 w-3.5" />
+                    <Link2 className="h-3.5 w-3.5 text-[#C8A355]" />
                     Copy Shareable Plan Link
                   </>
                 )}
@@ -810,9 +919,9 @@ export default function App() {
                 data-tour="generate-btn"
                 onClick={() => handleAllocateDataset(baseDataset)}
                 disabled={loading}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-500 bg-transparent px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-full border border-[#C8A355]/45 bg-transparent px-3.5 py-1.5 text-xs font-medium text-[#FAF3E8] transition-colors hover:border-[#C8A355] hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-3.5 w-3.5 text-[#C8A355]" />
                 {loading ? 'Working...' : `Reset (${baseDataset.guests.length})`}
               </button>
             )}
@@ -822,9 +931,9 @@ export default function App() {
               data-tour="custom-rsvp-btn"
               onClick={() => setModalOpen(true)}
               disabled={loading || !solution?.assignments}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-400 bg-[#37475A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#485769] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full border border-[#C8A355]/60 bg-[#182847] px-3.5 py-1.5 text-xs font-semibold text-[#FAF3E8] transition-colors hover:bg-[#22355C] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5 text-[#C8A355]" />
               Add Custom Family
             </button>
 
@@ -834,7 +943,7 @@ export default function App() {
                 data-tour="late-rsvp-btn"
                 onClick={handleSimulatePresetLateRsvp}
                 disabled={loading || presetApplied}
-                className="rounded-md bg-[#FF9900] px-4 py-1.5 text-xs font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded-full bg-[#C8A355] px-4 py-1.5 text-xs font-bold text-[#0E1A30] transition-colors hover:bg-[#D5B46C] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loading
                   ? 'Seating...'
@@ -845,50 +954,58 @@ export default function App() {
             )}
           </div>
         </div>
+      </header>
+      <HeaderArchCurve />
 
-        {/* Clean Secondary Navigation Strip */}
-        <div className="border-t border-white/10 bg-[#37475A]">
-          <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-2 px-4 sm:px-6">
-            <nav className="flex items-center gap-1 text-xs font-medium">
-              {[
-                { id: 'tables', label: 'Seating Plan' },
-                { id: 'map', label: 'Floorplan Map' },
-                { id: 'rules', label: 'Rules & Conflicts' },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  data-tour={`tab-${tab.id}`}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`border-b-2 px-3 py-2.5 transition-colors ${
-                    activeTab === tab.id
-                      ? 'border-[#FF9900] text-white'
-                      : 'border-transparent text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </nav>
+      {/* Warm Parchment Workspace Sub-Navigation Strip */}
+      <div className="relative z-10 border-b border-[#DCCBB0] bg-[#F5ECDD]/90">
+        <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-2 px-4 sm:px-6 xl:px-14">
+          <nav className="flex items-center gap-2 text-xs font-semibold tracking-wide">
+            {[
+              { id: 'tables', label: 'Seating Plan' },
+              { id: 'map', label: 'Floorplan Map' },
+              { id: 'rules', label: 'Rules & Conflicts' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                data-tour={`tab-${tab.id}`}
+                onClick={() => setActiveTab(tab.id)}
+                className={`border-b-2 px-3 py-2.5 transition-colors ${
+                  activeTab === tab.id
+                    ? 'border-[#0E1A30] text-[#0E1A30]'
+                    : 'border-transparent text-[#6A5A46] hover:text-[#0E1A30]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
 
-            <div className="flex items-center gap-3 py-2 text-[11px] text-slate-300">
-              {solution?.planId && (
-                <span>
-                  Plan: <strong className="font-mono text-white">{solution.planId}</strong>
-                </span>
-              )}
+          <div className="flex items-center gap-3 py-2 text-[11px] text-[#6A5A46]">
+            {baseDataset.event?.title && (
+              <span className="font-medium text-[#0E1A30]">{baseDataset.event.title}</span>
+            )}
+            {solution?.planId && (
               <span>
-                {isLiveBackendConfigured() ? 'Connected to AWS API' : 'Local solver mode'}
+                Plan: <strong className="font-mono text-[#0E1A30]">{solution.planId}</strong>
               </span>
-            </div>
+            )}
+            <span>
+              {isLiveBackendConfigured() ? 'Connected to AWS API' : 'Local solver mode'}
+            </span>
           </div>
         </div>
-      </header>
+      </div>
 
-      <main className="mx-auto max-w-[1320px] space-y-4 px-4 py-5 sm:px-6">
+      <div className="relative">
+        {/* Floral side garlands anchored at top so they scroll naturally up out of view */}
+        <PageSideGarlands />
+
+        <main className="relative z-10 mx-auto max-w-[1320px] space-y-5 px-4 py-5 sm:px-6 xl:px-14">
         {/* Empty Hall Notice when viewing 0/450 empty tables */}
         {seatedCount === 0 && (
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#007185]/40 bg-[#F2F9FA] px-4 py-3 text-xs text-[#0F1111]">
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#0F766E]/40 bg-[#F2FBF8] px-5 py-3 text-xs text-[#0E1A30]">
             <span>
               <strong>The hall is currently empty (0 of {totalSeats} seats occupied).</strong> Upload a
               spreadsheet or enter guests manually to allocate tables for your wedding.
@@ -896,54 +1013,82 @@ export default function App() {
             <button
               type="button"
               onClick={() => setScreen('intake')}
-              className="rounded-md bg-[#FF9900] px-3.5 py-1.5 font-bold text-[#0F1111] hover:bg-[#F3A847]"
+              className="rounded-full bg-[#C8A355] px-4 py-1.5 font-bold text-[#0E1A30] hover:bg-[#D5B46C]"
             >
               Upload or Enter Guests
             </button>
           </section>
         )}
 
-                {/* Single-Line Clean Summary Bar */}
+        {/* Unified Arched Ledger Strip (Stats + Search + Filter Rail in one calm band) */}
         <section
           data-tour="summary-bar"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#D5D9D9] bg-white px-4 py-3 text-xs"
+          className="overflow-hidden rounded-t-[24px] rounded-b-[10px] border border-[#D8C6A8] bg-[#FFFDF9] shadow-[0_8px_24px_-16px_rgba(14,26,48,0.12)]"
         >
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-            <span>
-              Seated:{' '}
-              <strong className="text-[#0F1111]">
-                {metrics?.total_guests_seated ?? 0} of {totalSeats}
-              </strong>{' '}
-              ({baseDataset.tables.length} tables)
-            </span>
-            <span>
-              Warm preferences met:{' '}
-              <strong className="text-[#0F1111]">{metrics?.warm_preferences_satisfied ?? 0}</strong>
-            </span>
-            <span>
-              Rule conflicts:{' '}
-              <strong className={(metrics?.hard_violations ?? 0) === 0 ? 'text-[#067D62]' : 'text-[#B12704]'}>
-                {metrics?.hard_violations ?? 0}
-              </strong>
-            </span>
-            {hasLateChanges && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-[#6A5A46]">
               <span>
-                Guests moved:{' '}
-                <strong className="text-[#007185]">{movedCount}</strong>
+                Seated:{' '}
+                <strong className="text-[#0E1A30]">
+                  {metrics?.total_guests_seated ?? 0} of {totalSeats}
+                </strong>{' '}
+                ({baseDataset.tables.length} tables)
               </span>
+              <span>
+                Warm preferences met:{' '}
+                <strong className="text-[#0E1A30]">{metrics?.warm_preferences_satisfied ?? 0}</strong>
+              </span>
+              <span>
+                Rule conflicts:{' '}
+                <strong className={(metrics?.hard_violations ?? 0) === 0 ? 'text-[#15803D]' : 'text-[#9F1239]'}>
+                  {metrics?.hard_violations ?? 0}
+                </strong>
+              </span>
+              {hasLateChanges && (
+                <span>
+                  Guests moved:{' '}
+                  <strong className="text-[#0F766E]">{movedCount}</strong>
+                </span>
+              )}
+            </div>
+
+            {activeTab !== 'rules' && (
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#6A5A46]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search guest, family, or T01"
+                  className="w-full rounded-full border border-[#D4C3A8] bg-[#FAF6EE] py-1.5 pr-3.5 pl-8.5 text-xs text-[#0E1A30] placeholder:text-[#6A5A46] focus:border-[#0E1A30] focus:bg-white focus:outline-none"
+                />
+              </div>
             )}
           </div>
 
           {activeTab !== 'rules' && (
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#565959]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search guest, family, or T01"
-                className="w-full rounded-md border border-[#888C8C] bg-white py-1.5 pr-3 pl-8 text-xs text-[#0F1111] placeholder:text-[#565959] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
-              />
+            <div className="flex flex-wrap items-center gap-1 border-t border-[#EDE1CE] bg-[#FAF4E8]/60 px-5 text-xs">
+              {[
+                { id: 'all', label: `All tables (${baseDataset.tables.length})` },
+                { id: 'warm', label: 'Warm (18)' },
+                { id: 'moderate', label: 'Moderate (17)' },
+                { id: 'draughty', label: 'Breeze (10)' },
+                { id: 'wheelchair', label: 'Wheelchair (14)' },
+                ...(hasLateChanges ? [{ id: 'changed', label: 'Changed by late RSVP' }] : []),
+              ].map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setFilterTier(chip.id)}
+                  className={`border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+                    filterTier === chip.id
+                      ? 'border-[#0E1A30] font-semibold text-[#0E1A30]'
+                      : 'border-transparent text-[#6A5A46] hover:text-[#0E1A30]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
             </div>
           )}
         </section>
@@ -951,13 +1096,13 @@ export default function App() {
         {error && (
           <div
             role="alert"
-            className="flex items-start justify-between gap-3 rounded-lg border border-[#B12704]/40 bg-[#FDF3F2] px-4 py-3 text-xs text-[#B12704]"
+            className="flex items-start justify-between gap-3 rounded-lg border border-[#9F1239]/40 bg-[#FFF1F2] px-4 py-3 text-xs text-[#9F1239]"
           >
             <span>{error}</span>
             <button
               type="button"
               onClick={() => setError('')}
-              className="shrink-0 rounded p-0.5 text-[#B12704] hover:bg-[#B12704]/10"
+              className="shrink-0 rounded p-0.5 text-[#9F1239] hover:bg-[#9F1239]/10"
               aria-label="Dismiss error"
             >
               <X className="h-3.5 w-3.5" />
@@ -967,7 +1112,7 @@ export default function App() {
 
         {/* Minimal-Churn Diff Banner */}
         {lastRsvpInfo && (
-          <section className="rounded-lg border border-[#C45500]/40 bg-[#FFF8F3] px-4 py-3 text-xs text-[#0F1111]">
+          <section className="rounded-2xl border border-[#C8A355]/55 bg-[#FFF9EB] px-4 py-3 text-xs text-[#0E1A30]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p>
                 <strong>
@@ -981,7 +1126,7 @@ export default function App() {
                   </>
                 )}
                 {' · '}
-                <strong className="text-[#007185]">
+                <strong className="text-[#0F766E]">
                   {movedCount === 0 ? '0 moved' : `Only ${movedCount} moved`}
                 </strong>
                 {' — '}
@@ -995,7 +1140,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setSelectedTableId(tid)}
-                          className="font-semibold text-[#007185] hover:underline"
+                          className="font-semibold text-[#0F766E] hover:underline"
                         >
                           {tid}
                         </button>
@@ -1005,36 +1150,49 @@ export default function App() {
                 )}
               </p>
 
-              {movedDetails.length > 0 && (
+              <div className="flex shrink-0 items-center gap-2.5">
+                {movedDetails.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowMovedDetails((prev) => !prev)}
+                    className="inline-flex items-center gap-1 font-semibold text-[#0F766E] hover:underline"
+                  >
+                    {showMovedDetails ? (
+                      <>
+                        Hide moved details
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        View moved details ({movedDetails.length})
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setShowMovedDetails((prev) => !prev)}
-                  className="inline-flex items-center gap-1 font-semibold text-[#007185] hover:underline"
+                  onClick={() => {
+                    setLastRsvpInfo(null);
+                    setShowMovedDetails(false);
+                  }}
+                  aria-label="Dismiss RSVP summary"
+                  className="rounded-full p-1 text-[#6A5A46] transition-colors hover:bg-[#C8A355]/20 hover:text-[#0E1A30]"
                 >
-                  {showMovedDetails ? (
-                    <>
-                      Hide moved details
-                      <ChevronUp className="h-3.5 w-3.5" />
-                    </>
-                  ) : (
-                    <>
-                      View moved details ({movedDetails.length})
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    </>
-                  )}
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              )}
+              </div>
             </div>
 
             {showMovedDetails && movedDetails.length > 0 && (
-              <ul className="mt-2.5 grid grid-cols-1 gap-1.5 border-t border-[#C45500]/20 pt-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              <ul className="mt-2.5 grid grid-cols-1 gap-1.5 border-t border-[#B45309]/20 pt-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {movedDetails.map((m) => (
-                  <li key={m.guest_id} className="text-[11px] text-[#0F1111]">
+                  <li key={m.guest_id} className="text-[11px] text-[#2A1810]">
                     <span className="font-medium">{m.name}</span>:{' '}
                     <button
                       type="button"
                       onClick={() => setSelectedTableId(m.from_table)}
-                      className="text-[#565959] hover:text-[#007185] hover:underline"
+                      className="text-[#6B5344] hover:text-[#0F766E] hover:underline"
                     >
                       {m.from_table}
                     </button>{' '}
@@ -1042,7 +1200,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setSelectedTableId(m.to_table)}
-                      className="font-semibold text-[#007185] hover:underline"
+                      className="font-semibold text-[#0F766E] hover:underline"
                     >
                       {m.to_table}
                     </button>
@@ -1051,47 +1209,6 @@ export default function App() {
               </ul>
             )}
           </section>
-        )}
-
-        {/* Custom RSVP Families Management */}
-        {customLateFamilies.length > 0 && (
-          <CustomRsvpManager
-            families={customLateFamilies}
-            guestToTable={guestToTable}
-            loading={loading}
-            onEditFamilyName={handleEditFamilyName}
-            onEditMemberName={handleEditMemberName}
-            onDeleteFamilyMembers={handleDeleteFamilyMembers}
-            onDeleteSingleMember={handleDeleteSingleMember}
-            onSelectTable={setSelectedTableId}
-          />
-        )}
-
-        {/* Zone Filter Bar */}
-        {activeTab !== 'rules' && (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {[
-              { id: 'all', label: `All tables (${baseDataset.tables.length})` },
-              { id: 'warm', label: 'Warm (18)' },
-              { id: 'moderate', label: 'Moderate (17)' },
-              { id: 'draughty', label: 'Breeze (10)' },
-              { id: 'wheelchair', label: 'Wheelchair accessible (14)' },
-              ...(hasLateChanges ? [{ id: 'changed', label: 'Changed by late RSVP' }] : []),
-            ].map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                onClick={() => setFilterTier(chip.id)}
-                className={`rounded-md border px-3 py-1.5 font-medium transition-colors ${
-                  filterTier === chip.id
-                    ? 'border-[#007185] bg-[#EDFDFF] text-[#007185]'
-                    : 'border-[#D5D9D9] bg-white text-[#0F1111] hover:bg-[#F7FAFA]'
-                }`}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
         )}
 
         {/* Active View */}
@@ -1104,6 +1221,11 @@ export default function App() {
             onJumpToTable={(tid) => {
               setSelectedTableId(tid);
               setActiveTab('tables');
+              window.requestAnimationFrame(() => {
+                document
+                  .querySelector('[data-tour="table-inspector"]')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              });
             }}
           />
         ) : (
@@ -1136,7 +1258,10 @@ export default function App() {
               )}
             </div>
 
-            <div data-tour="table-inspector" className="lg:col-span-4">
+            <div
+              data-tour="table-inspector"
+              className="lg:col-span-4 lg:sticky lg:top-4 lg:self-start"
+            >
               <TableInspector
                 table={selectedTable}
                 seatedGuestIds={seatedAtSelected}
@@ -1144,14 +1269,23 @@ export default function App() {
                 guestToTable={guestToTable}
                 keepApartPairs={allKeepApartPairs}
                 movedGuestLookup={movedGuestLookup}
-                onSelectTable={setSelectedTableId}
+                loading={loading}
+                onSelectTable={(tid) => {
+                  setSelectedTableId(tid);
+                  window.requestAnimationFrame(() => {
+                    document
+                      .querySelector('[data-tour="table-inspector"]')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  });
+                }}
+                onEditGuest={handleUpdateTableGuest}
+                onDeleteGuests={handleDeleteTableGuests}
               />
             </div>
           </section>
         )}
       </main>
-
-      <OnboardingTour />
+      </div>
 
       <LateRsvpModal
         isOpen={modalOpen}
@@ -1174,13 +1308,16 @@ export default function App() {
       {/* Empty Hall Confirmation Modal */}
       {confirmEmptyOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0E1A30]/55 p-4"
           role="dialog"
           aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setConfirmEmptyOpen(false);
+          }}
         >
-          <div className="w-full max-w-md rounded-lg border border-[#D5D9D9] bg-white p-5 shadow-xl">
-            <h2 className="text-sm font-bold text-[#0F1111]">Empty the Wedding Hall?</h2>
-            <p className="mt-2 text-xs text-[#565959]">
+          <div className="w-full max-w-md rounded-md border border-[#D8C6A8] bg-[#FFFDF9] p-5 shadow-xl">
+            <h2 className="font-serif text-lg font-semibold text-[#0E1A30]">Empty the Wedding Hall?</h2>
+            <p className="mt-2 text-xs text-[#6B5344]">
               This will clear all <strong>{seatedCount}</strong> seated guests across the{' '}
               <strong>{baseDataset.tables.length} tables</strong> so you can reuse the hall for your
               next wedding.
@@ -1189,14 +1326,14 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setConfirmEmptyOpen(false)}
-                className="rounded-md border border-[#D5D9D9] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0F1111] hover:bg-[#F7FAFA]"
+                className="rounded-sm border border-[#D8C6A8] bg-white px-3.5 py-1.5 text-xs font-medium text-[#1B2230] hover:bg-[#FAF3E8]"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleConfirmEmptyHall}
-                className="rounded-md bg-[#B12704] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#991F02]"
+                className="rounded-sm bg-[#9F1239] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#881337]"
               >
                 Empty Hall &amp; Start Next Wedding
               </button>
@@ -1205,7 +1342,7 @@ export default function App() {
         </div>
       )}
 
-      <OnboardingTour />
+      <OnboardingTour onEnsureTab={setActiveTab} seatedCount={seatedCount} />
     </div>
   );
 }

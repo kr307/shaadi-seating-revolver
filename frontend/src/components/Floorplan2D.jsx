@@ -1,26 +1,86 @@
 const TIER_STYLES = {
   warm: {
-    fill: '#FFF8EB',
-    stroke: '#D97706',
-    badge: '#92400E',
-    seatFilled: '#D97706',
-    text: '#0F1111',
+    fill: '#FFF7E6',
+    stroke: '#C8A355',
+    chair: '#D9B978',
+    badge: '#8A6612',
+    text: '#0E1A30',
   },
   moderate: {
-    fill: '#F7FAFA',
-    stroke: '#007185',
-    badge: '#007185',
-    seatFilled: '#007185',
-    text: '#0F1111',
+    fill: '#F2FBF8',
+    stroke: '#0F766E',
+    chair: '#7FB7B1',
+    badge: '#0F766E',
+    text: '#0E1A30',
   },
   draughty: {
-    fill: '#F3F4F6',
-    stroke: '#6B7280',
-    badge: '#4B5563',
-    seatFilled: '#6B7280',
-    text: '#0F1111',
+    fill: '#F7F5F0',
+    stroke: '#64748B',
+    chair: '#94A3B8',
+    badge: '#475569',
+    text: '#0E1A30',
   },
 };
+
+/**
+ * Curated architectural blueprint coordinates (1040 x 960 canvas) ensuring generous
+ * walkway clearance between every zone and zero overlap (e.g. T24 vs T43).
+ */
+const BLUEPRINT_COORDS = {
+  // Indoor Hall · Warm (2 rows x 5)
+  T01: [230, 158],
+  T02: [375, 158],
+  T03: [520, 158],
+  T04: [665, 158],
+  T05: [810, 158],
+  T06: [230, 254],
+  T07: [375, 254],
+  T08: [520, 254],
+  T09: [665, 254],
+  T10: [810, 254],
+  // Heater Canopy · Warm (2 rows x 4)
+  T11: [280, 382],
+  T12: [440, 382],
+  T13: [600, 382],
+  T14: [760, 382],
+  T15: [280, 474],
+  T16: [440, 474],
+  T17: [600, 474],
+  T18: [760, 474],
+  // Shamiyana Center · Moderate (6 + 6 + 5 centered)
+  T19: [155, 606],
+  T20: [301, 606],
+  T21: [447, 606],
+  T22: [593, 606],
+  T23: [739, 606],
+  T24: [885, 606],
+  T25: [155, 688],
+  T26: [301, 688],
+  T27: [447, 688],
+  T28: [593, 688],
+  T29: [739, 688],
+  T30: [885, 688],
+  T31: [228, 770],
+  T32: [374, 770],
+  T33: [520, 770],
+  T34: [666, 770],
+  T35: [812, 770],
+  // Main Gate Breeze (bottom row x 5)
+  T36: [160, 888],
+  T37: [340, 888],
+  T38: [520, 888],
+  T39: [700, 888],
+  T40: [880, 888],
+  // Right Window Colonnade (ends above Shamiyana Center so T43 never meets T24)
+  T41: [964, 178],
+  T42: [964, 318],
+  T43: [964, 458],
+  // Left Window Colonnade
+  T44: [76, 218],
+  T45: [76, 398],
+};
+
+const CHAIR_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
 
 export default function Floorplan2D({
   tables,
@@ -35,75 +95,181 @@ export default function Floorplan2D({
   const hasFilter = Boolean(highlightedTableIds) || filterTier !== 'all';
 
   return (
-    <div className="rounded-lg border border-[#D5D9D9] bg-white p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#EAEDED] pb-2.5">
+    <div className="rounded-t-[32px] rounded-b-[12px] border border-[#D8C6A8] bg-[#FFFDF9] p-5 shadow-[0_14px_36px_-18px_rgba(14,26,48,0.14)]">
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#EDE1CE] pb-3">
         <div>
-          <h2 className="text-sm font-bold text-[#0F1111]">
-            Venue Floorplan ({tables.length} Tables)
+          <h2 className="font-serif text-base font-bold text-[#0E1A30]">
+            Venue Blueprint ({tables.length} Tables)
           </h2>
-          <p className="text-xs text-[#565959]">
-            Click any table circle to view its seated guests on the right
+          <p className="text-xs text-[#6A5A46]">
+            Click any banquet table to inspect seated guests on the right
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-xs text-[#565959]">
+        <div className="flex flex-wrap items-center gap-4 text-xs text-[#6A5A46]">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#D97706]" /> Warm (18)
+            <span className="h-2.5 w-2.5 rounded-full bg-[#C8A355]" /> Warm (18)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#007185]" /> Moderate (17)
+            <span className="h-2.5 w-2.5 rounded-full bg-[#0F766E]" /> Moderate (17)
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#6B7280]" /> Breeze (10)
+            <span className="h-2.5 w-2.5 rounded-full bg-[#64748B]" /> Breeze (10)
           </span>
         </div>
       </div>
 
-      <div className="w-full overflow-hidden rounded-md border border-[#EAEDED] bg-[#FAFAFA]">
+      <div className="w-full overflow-hidden rounded-2xl border border-[#DFD0B8] bg-[#FAF4E8]/75">
         <svg
-          viewBox="0 0 1000 960"
+          viewBox="0 0 1040 960"
           className="h-auto w-full select-none"
           role="img"
-          aria-label="2D wedding venue floorplan"
+          aria-label="2D wedding venue architectural floorplan"
         >
-          {/* Stage */}
-          <rect x="260" y="20" width="480" height="44" rx="6" fill="#232F3E" />
-          <text x="500" y="47" textAnchor="middle" fill="#FFFFFF" fontSize="13" fontWeight="700">
-            STAGE / MANDAP
-          </text>
+          {/* Subtle Architectural Grid Lines */}
+          <defs>
+            <pattern id="venue-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path
+                d="M 40 0 L 0 0 0 40"
+                fill="none"
+                stroke="#C8A355"
+                strokeOpacity="0.08"
+                strokeWidth="0.75"
+              />
+            </pattern>
+          </defs>
+          <rect x="0" y="0" width="1040" height="960" fill="url(#venue-grid)" />
 
-          {/* Zone Labels */}
-          <rect x="160" y="84" width="680" height="226" rx="8" fill="#FFFDF7" stroke="#E5E7EB" />
-          <text x="174" y="102" fill="#92400E" fontSize="11" fontWeight="700">
+          {/* Arched Mandap & Stage Canopy */}
+          <path
+            d="M 270,68 L 270,32 Q 520,6 770,32 L 770,68 Z"
+            fill="#0E1A30"
+            stroke="#C8A355"
+            strokeWidth="2.2"
+          />
+          <path
+            d="M 288,62 L 288,37 Q 520,14 752,37 L 752,62"
+            fill="none"
+            stroke="#C8A355"
+            strokeOpacity="0.45"
+            strokeWidth="1"
+          />
+          <text
+            x="520"
+            y="48"
+            textAnchor="middle"
+            fill="#FAF3E8"
+            fontSize="14"
+            fontWeight="700"
+            letterSpacing="2.4"
+            fontFamily="Libre Baskerville, Baskerville, Georgia, serif"
+          >
+            MANDAP &amp; STAGE
+          </text>
+          {/* Left Stage Marigold Garland */}
+          <line x1="288" y1="30" x2="288" y2="80" stroke="#15803D" strokeWidth="2" />
+          <circle cx="288" cy="36" r="4.8" fill="#F59E0B" />
+          <circle cx="288" cy="47" r="3.8" fill="#FEF3C7" />
+          <circle cx="288" cy="58" r="4.8" fill="#EA580C" />
+          <circle cx="288" cy="68" r="4.2" fill="#F59E0B" />
+          <polygon points="284,73 292,73 290,81 286,81" fill="#C8A355" />
+          {/* Right Stage Marigold Garland */}
+          <line x1="752" y1="30" x2="752" y2="80" stroke="#15803D" strokeWidth="2" />
+          <circle cx="752" cy="36" r="4.8" fill="#F59E0B" />
+          <circle cx="752" cy="47" r="3.8" fill="#FEF3C7" />
+          <circle cx="752" cy="58" r="4.8" fill="#EA580C" />
+          <circle cx="752" cy="68" r="4.2" fill="#F59E0B" />
+          <polygon points="748,73 756,73 754,81 750,81" fill="#C8A355" />
+
+          {/* Architectural Zone Enclosures (Wide Corridors, Zero Overlap) */}
+          {/* Indoor Hall · Warm */}
+          <rect x="154" y="96" width="732" height="208" rx="20" fill="#FFFDF8" stroke="#DEC99B" strokeWidth="1.2" />
+          <text
+            x="174"
+            y="117"
+            fill="#8A6612"
+            fontSize="11"
+            fontWeight="700"
+            letterSpacing="1.2"
+            fontFamily="Libre Baskerville, Georgia, serif"
+          >
             INDOOR HALL · WARM
           </text>
 
-          <rect x="195" y="324" width="610" height="210" rx="8" fill="#FFFDF7" stroke="#E5E7EB" />
-          <text x="209" y="342" fill="#92400E" fontSize="11" fontWeight="700">
+          {/* Heater Canopy · Warm */}
+          <rect x="184" y="320" width="672" height="202" rx="20" fill="#FFFDF8" stroke="#DEC99B" strokeWidth="1.2" />
+          <text
+            x="204"
+            y="341"
+            fill="#8A6612"
+            fontSize="11"
+            fontWeight="700"
+            letterSpacing="1.2"
+            fontFamily="Libre Baskerville, Georgia, serif"
+          >
             HEATER CANOPY · WARM
           </text>
 
-          <rect x="98" y="544" width="782" height="278" rx="8" fill="#FFFFFF" stroke="#E5E7EB" />
-          <text x="112" y="562" fill="#007185" fontSize="11" fontWeight="700">
+          {/* Left Window Colonnade */}
+          <rect x="26" y="114" width="100" height="390" rx="24" fill="#F6F1E7" stroke="#CBD5E1" strokeWidth="1.2" />
+          <text
+            x="76"
+            y="138"
+            textAnchor="middle"
+            fill="#475569"
+            fontSize="10"
+            fontWeight="700"
+            letterSpacing="1.1"
+            fontFamily="Libre Baskerville, Georgia, serif"
+          >
+            WINDOW
+          </text>
+
+          {/* Right Window Colonnade (ends cleanly at y=522 above Shamiyana Center) */}
+          <rect x="914" y="114" width="100" height="408" rx="24" fill="#F6F1E7" stroke="#CBD5E1" strokeWidth="1.2" />
+          <text
+            x="964"
+            y="138"
+            textAnchor="middle"
+            fill="#475569"
+            fontSize="10"
+            fontWeight="700"
+            letterSpacing="1.1"
+            fontFamily="Libre Baskerville, Georgia, serif"
+          >
+            WINDOW
+          </text>
+
+          {/* Shamiyana Center · Moderate (clean 20px corridor below Heater Canopy & Window zones) */}
+          <rect x="80" y="542" width="880" height="272" rx="22" fill="#FFFFFF" stroke="#99C2BD" strokeWidth="1.2" />
+          <text
+            x="104"
+            y="565"
+            fill="#0F766E"
+            fontSize="11"
+            fontWeight="700"
+            letterSpacing="1.2"
+            fontFamily="Libre Baskerville, Georgia, serif"
+          >
             SHAMIYANA CENTER · MODERATE
           </text>
 
-          <rect x="30" y="834" width="865" height="104" rx="8" fill="#F3F4F6" stroke="#D1D5DB" />
-          <text x="46" y="852" fill="#4B5563" fontSize="11" fontWeight="700">
-            MAIN GATE BREEZE
-          </text>
-
-          <rect x="22" y="120" width="106" height="305" rx="8" fill="#F3F4F6" stroke="#D1D5DB" />
-          <text x="75" y="138" textAnchor="middle" fill="#4B5563" fontSize="10" fontWeight="700">
-            WINDOW
-          </text>
-
-          <rect x="868" y="120" width="104" height="495" rx="8" fill="#F3F4F6" stroke="#D1D5DB" />
-          <text x="920" y="138" textAnchor="middle" fill="#4B5563" fontSize="10" fontWeight="700">
-            WINDOW
+          {/* Main Gate Breeze */}
+          <rect x="80" y="832" width="880" height="106" rx="22" fill="#F6F1E7" stroke="#CBD5E1" strokeWidth="1.2" />
+          <text
+            x="104"
+            y="854"
+            fill="#475569"
+            fontSize="11"
+            fontWeight="700"
+            letterSpacing="1.2"
+            fontFamily="Libre Baskerville, Georgia, serif"
+          >
+            MAIN GATE · BREEZE
           </text>
 
           {tables.map((table) => {
+            const [cx, cy] = BLUEPRINT_COORDS[table.table_id] || [table.x, table.y];
             const seatedIds = assignments[table.table_id] || [];
             const occupied = seatedIds.length;
             const style = TIER_STYLES[table.warmth_tier] || TIER_STYLES.moderate;
@@ -125,32 +291,51 @@ export default function Floorplan2D({
                 key={table.table_id}
                 onClick={() => onSelectTable(table.table_id)}
                 className="cursor-pointer transition-opacity"
-                style={{ opacity: dimmed ? 0.25 : 1 }}
+                style={{ opacity: dimmed ? 0.22 : 1 }}
               >
+                {/* Radial architectural chair pips around each round banquet table */}
+                {CHAIR_ANGLES.map((deg) => {
+                  const rad = (deg * Math.PI) / 180;
+                  const px = cx + Math.cos(rad) * 30;
+                  const py = cy + Math.sin(rad) * 30;
+                  return (
+                    <circle
+                      key={deg}
+                      cx={px}
+                      cy={py}
+                      r={2.4}
+                      fill={isLateHost ? '#C8A355' : isSelected ? '#0E1A30' : style.chair}
+                      opacity={occupied > 0 ? 0.95 : 0.45}
+                    />
+                  );
+                })}
+
                 {isSelected && (
-                  <circle cx={table.x} cy={table.y} r={34} fill="none" stroke="#FF9900" strokeWidth="3" />
+                  <circle cx={cx} cy={cy} r={36} fill="none" stroke="#0E1A30" strokeWidth="2.2" strokeDasharray="4 3" />
                 )}
+
                 <circle
-                  cx={table.x}
-                  cy={table.y}
-                  r={27}
-                  fill={isLateHost ? '#FFF2E8' : style.fill}
-                  stroke={isLateHost ? '#C45500' : isChanged ? '#007185' : style.stroke}
-                  strokeWidth={isSelected || isLateHost ? 2.5 : 1.5}
+                  cx={cx}
+                  cy={cy}
+                  r={24}
+                  fill={isLateHost ? '#FEF0D1' : style.fill}
+                  stroke={isSelected ? '#0E1A30' : isLateHost ? '#B45309' : isChanged ? '#0F766E' : style.stroke}
+                  strokeWidth={isSelected || isLateHost ? 2.4 : 1.5}
                 />
                 <text
-                  x={table.x}
-                  y={table.y - 3}
+                  x={cx}
+                  y={cy - 2}
                   textAnchor="middle"
                   fill={style.text}
                   fontSize="11.5"
                   fontWeight="700"
+                  fontFamily="Libre Baskerville, Georgia, serif"
                 >
                   {table.table_id}
                 </text>
                 <text
-                  x={table.x}
-                  y={table.y + 11}
+                  x={cx}
+                  y={cy + 11}
                   textAnchor="middle"
                   fill={style.badge}
                   fontSize="9.5"

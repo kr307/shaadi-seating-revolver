@@ -26,7 +26,7 @@ export default function CustomRsvpManager({
 
   if (!families || families.length === 0) {
     return (
-      <p className="rounded-md border border-dashed border-[#D5D9D9] bg-[#FAFAFA] px-4 py-5 text-center text-xs text-[#565959]">
+      <p className="rounded-md border border-dashed border-[#E5D8C5] bg-[#FCF9F3] px-4 py-5 text-center text-xs text-[#6B5344]">
         No custom RSVP families added yet. Add a family first to edit or delete families and members.
       </p>
     );
@@ -87,21 +87,21 @@ export default function CustomRsvpManager({
   }
 
   return (
-    <div className={compact ? 'space-y-2.5' : 'rounded-lg border border-[#D5D9D9] bg-white p-4'}>
+    <div className={compact ? 'space-y-2.5' : 'rounded-lg border border-[#E5D8C5] bg-white p-4'}>
       {!compact && (
-        <div className="mb-3 flex items-center justify-between border-b border-[#EAEDED] pb-2.5">
+        <div className="mb-3 flex items-center justify-between border-b border-[#EFE4D4] pb-2.5">
           <div>
-            <h2 className="text-sm font-bold text-[#0F1111]">
+            <h2 className="text-sm font-bold text-[#2A1810]">
               Custom RSVP Families &amp; Members ({families.length})
             </h2>
-            <p className="text-xs text-[#565959]">
+            <p className="text-xs text-[#6B5344]">
               Edit or delete any added family or individual family member
             </p>
           </div>
         </div>
       )}
 
-      <div className="divide-y divide-[#EAEDED] rounded-md border border-[#D5D9D9] bg-white">
+      <div className="divide-y divide-[#EFE4D4] rounded-md border border-[#E5D8C5] bg-white">
         {families.map((fam) => {
           const isEditingFam = editingFamilyId === fam.familyId;
           const isDeletingFam = deletingFamilyId === fam.familyId;
@@ -121,24 +121,24 @@ export default function CustomRsvpManager({
                     <button
                       type="button"
                       onClick={() => toggleMembersExpanded(fam.familyId)}
-                      className="inline-flex items-center gap-1 font-bold text-[#0F1111] hover:text-[#007185]"
+                      className="inline-flex items-center gap-1 font-bold text-[#2A1810] hover:text-[#0F766E]"
                     >
                       {membersExpanded ? (
-                        <ChevronUp className="h-3.5 w-3.5 text-[#565959]" />
+                        <ChevronUp className="h-3.5 w-3.5 text-[#6B5344]" />
                       ) : (
-                        <ChevronDown className="h-3.5 w-3.5 text-[#565959]" />
+                        <ChevronDown className="h-3.5 w-3.5 text-[#6B5344]" />
                       )}
                       <span>{fam.familyName}</span>
                     </button>
-                    <span className="rounded bg-[#F3F4F6] px-1.5 py-0.5 text-[10px] font-medium text-[#565959] capitalize">
+                    <span className="rounded bg-[#FAF6EE] px-1.5 py-0.5 text-[10px] font-medium text-[#6B5344] capitalize">
                       {fam.side}
                     </span>
-                    <span className="text-[11px] text-[#565959]">
+                    <span className="text-[11px] text-[#6B5344]">
                       {total} {total === 1 ? 'member' : 'members'}
                     </span>
                   </div>
                   {fam.tableIds.length > 0 && (
-                    <p className="mt-0.5 pl-4 text-[11px] text-[#565959]">
+                    <p className="mt-0.5 pl-4 text-[11px] text-[#6B5344]">
                       Seated at{' '}
                       {fam.tableIds.map((tid, idx) => (
                         <span key={tid}>
@@ -146,7 +146,7 @@ export default function CustomRsvpManager({
                           <button
                             type="button"
                             onClick={() => onSelectTable?.(tid)}
-                            className="font-semibold text-[#007185] hover:underline"
+                            className="font-semibold text-[#0F766E] hover:underline"
                           >
                             {tid}
                           </button>
@@ -163,8 +163,8 @@ export default function CustomRsvpManager({
                     disabled={loading}
                     className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
                       isEditingFam
-                        ? 'border-[#007185] bg-[#EDFDFF] text-[#007185]'
-                        : 'border-[#D5D9D9] bg-white text-[#0F1111] hover:bg-[#F7FAFA]'
+                        ? 'border-[#0F766E] bg-[#F0FDF9] text-[#0F766E]'
+                        : 'border-[#E5D8C5] bg-white text-[#2A1810] hover:bg-[#FDF8F0]'
                     }`}
                   >
                     <Pencil className="h-3 w-3" />
@@ -177,8 +177,8 @@ export default function CustomRsvpManager({
                     disabled={loading}
                     className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
                       isDeletingFam
-                        ? 'border-[#B12704] bg-[#FDF3F2] text-[#B12704]'
-                        : 'border-[#D5D9D9] bg-white text-[#B12704] hover:bg-[#FDF3F2]'
+                        ? 'border-[#9F1239] bg-[#FFF1F2] text-[#9F1239]'
+                        : 'border-[#E5D8C5] bg-white text-[#9F1239] hover:bg-[#FFF1F2]'
                     }`}
                   >
                     <Trash2 className="h-3 w-3" />
@@ -189,12 +189,12 @@ export default function CustomRsvpManager({
 
               {/* Inline Edit Family Name: Left = Current Name, Right = Input to Edit */}
               {isEditingFam && (
-                <div className="mt-2.5 grid grid-cols-1 items-center gap-2.5 rounded-md border border-[#D5D9D9] bg-[#F7FAFA] p-2.5 sm:grid-cols-12">
+                <div className="mt-2.5 grid grid-cols-1 items-center gap-2.5 rounded-md border border-[#E5D8C5] bg-[#FDF8F0] p-2.5 sm:grid-cols-12">
                   <div className="sm:col-span-5">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#565959]">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-[#6B5344]">
                       Current Family Name
                     </p>
-                    <p className="truncate font-semibold text-[#0F1111]">{fam.familyName}</p>
+                    <p className="truncate font-semibold text-[#2A1810]">{fam.familyName}</p>
                   </div>
 
                   <div className="flex items-center gap-2 sm:col-span-7">
@@ -205,13 +205,13 @@ export default function CustomRsvpManager({
                       onChange={(e) => setDraftFamilyName(e.target.value)}
                       aria-label={`Edit family name for ${fam.familyName}`}
                       placeholder="Enter new family name"
-                      className="min-w-0 flex-1 rounded-md border border-[#888C8C] bg-white px-2.5 py-1.5 text-xs text-[#0F1111] focus:border-[#007185] focus:ring-1 focus:ring-[#007185] focus:outline-none"
+                      className="min-w-0 flex-1 rounded-md border border-[#B8A690] bg-white px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => handleSaveFamilyEdit(fam)}
                       disabled={loading || !draftFamilyName.trim()}
-                      className="inline-flex items-center gap-1 rounded-md bg-[#FF9900] px-3 py-1.5 text-[11px] font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-sm bg-[#C8A355] px-3 py-1.5 text-[11px] font-bold text-[#0E1A30] hover:bg-[#D5B46C] disabled:opacity-50"
                     >
                       <Check className="h-3 w-3" />
                       Save
@@ -220,7 +220,7 @@ export default function CustomRsvpManager({
                       type="button"
                       onClick={() => setEditingFamilyId(null)}
                       disabled={loading}
-                      className="inline-flex items-center rounded-md border border-[#D5D9D9] bg-white p-1.5 text-[#565959] hover:bg-[#F3F4F6]"
+                      className="inline-flex items-center rounded-md border border-[#E5D8C5] bg-white p-1.5 text-[#6B5344] hover:bg-[#FAF6EE]"
                       aria-label="Cancel edit family"
                     >
                       <X className="h-3 w-3" />
@@ -231,16 +231,16 @@ export default function CustomRsvpManager({
 
               {/* Inline Delete Family Panel with Toggle for Number of People */}
               {isDeletingFam && (
-                <div className="mt-2.5 space-y-2.5 rounded-md border border-[#B12704]/30 bg-[#FDF3F2] p-3">
+                <div className="mt-2.5 space-y-2.5 rounded-md border border-[#9F1239]/30 bg-[#FFF1F2] p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#0F1111]">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#2A1810]">
                       <button
                         type="button"
                         role="switch"
                         aria-checked={partialDeleteEnabled}
                         onClick={() => setPartialDeleteEnabled((prev) => !prev)}
                         className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                          partialDeleteEnabled ? 'bg-[#007185]' : 'bg-[#888C8C]'
+                          partialDeleteEnabled ? 'bg-[#0F766E]' : 'bg-[#B8A690]'
                         }`}
                       >
                         <span
@@ -252,7 +252,7 @@ export default function CustomRsvpManager({
                       <span>Select number of people to delete</span>
                     </label>
 
-                    <span className="text-[11px] text-[#565959]">
+                    <span className="text-[11px] text-[#6B5344]">
                       {partialDeleteEnabled
                         ? `Removing ${clampedCount} of ${total}`
                         : `Deleting entire family (${total})`}
@@ -260,8 +260,8 @@ export default function CustomRsvpManager({
                   </div>
 
                   {partialDeleteEnabled && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-[#D5D9D9] bg-white px-3 py-2">
-                      <span className="text-[11px] font-medium text-[#0F1111]">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-[#E5D8C5] bg-white px-3 py-2">
+                      <span className="text-[11px] font-medium text-[#2A1810]">
                         Number of people to delete:
                       </span>
                       <div className="flex items-center gap-2">
@@ -269,7 +269,7 @@ export default function CustomRsvpManager({
                           type="button"
                           onClick={() => setDeleteCount((c) => Math.max(1, c - 1))}
                           disabled={loading || clampedCount <= 1}
-                          className="rounded border border-[#D5D9D9] bg-[#F7FAFA] p-1 text-[#0F1111] hover:bg-[#EAEDED] disabled:opacity-40"
+                          className="rounded border border-[#E5D8C5] bg-[#FDF8F0] p-1 text-[#2A1810] hover:bg-[#EFE4D4] disabled:opacity-40"
                           aria-label="Decrease count"
                         >
                           <Minus className="h-3 w-3" />
@@ -283,13 +283,13 @@ export default function CustomRsvpManager({
                             const parsed = Number.parseInt(e.target.value || '1', 10) || 1;
                             setDeleteCount(Math.max(1, Math.min(total, parsed)));
                           }}
-                          className="w-12 rounded border border-[#888C8C] py-0.5 text-center text-xs font-bold text-[#0F1111]"
+                          className="w-12 rounded border border-[#B8A690] py-0.5 text-center text-xs font-bold text-[#2A1810]"
                         />
                         <button
                           type="button"
                           onClick={() => setDeleteCount((c) => Math.min(total, c + 1))}
                           disabled={loading || clampedCount >= total}
-                          className="rounded border border-[#D5D9D9] bg-[#F7FAFA] p-1 text-[#0F1111] hover:bg-[#EAEDED] disabled:opacity-40"
+                          className="rounded border border-[#E5D8C5] bg-[#FDF8F0] p-1 text-[#2A1810] hover:bg-[#EFE4D4] disabled:opacity-40"
                           aria-label="Increase count"
                         >
                           <Plus className="h-3 w-3" />
@@ -298,9 +298,9 @@ export default function CustomRsvpManager({
                     </div>
                   )}
 
-                  <p className="text-[11px] text-[#565959]">
+                  <p className="text-[11px] text-[#6B5344]">
                     Removing:{' '}
-                    <span className="font-medium text-[#0F1111]">
+                    <span className="font-medium text-[#2A1810]">
                       {guestsToRemove.map((g) => g.name).join(', ')}
                     </span>
                   </p>
@@ -310,7 +310,7 @@ export default function CustomRsvpManager({
                       type="button"
                       onClick={() => setDeletingFamilyId(null)}
                       disabled={loading}
-                      className="rounded-md border border-[#D5D9D9] bg-white px-3 py-1 text-[11px] font-medium text-[#0F1111] hover:bg-[#F7FAFA]"
+                      className="rounded-md border border-[#E5D8C5] bg-white px-3 py-1 text-[11px] font-medium text-[#2A1810] hover:bg-[#FDF8F0]"
                     >
                       Cancel
                     </button>
@@ -318,7 +318,7 @@ export default function CustomRsvpManager({
                       type="button"
                       onClick={() => handleConfirmDeleteFamily(fam)}
                       disabled={loading}
-                      className="inline-flex items-center gap-1 rounded-md bg-[#B12704] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#991F02] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-md bg-[#9F1239] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#881337] disabled:opacity-50"
                     >
                       <Trash2 className="h-3 w-3" />
                       {loading
@@ -333,7 +333,7 @@ export default function CustomRsvpManager({
 
               {/* Individual Members List with Edit & Delete per Member */}
               {membersExpanded && (
-                <div className="mt-2.5 divide-y divide-[#EAEDED] rounded-md border border-[#EAEDED] bg-[#FAFAFA]">
+                <div className="mt-2.5 divide-y divide-[#EFE4D4] rounded-md border border-[#EFE4D4] bg-[#FCF9F3]">
                   {fam.members.map((member, idx) => {
                     const isEditingMember = editingMemberId === member.guest_id;
                     const memberTable = guestToTable?.get(member.guest_id);
@@ -345,20 +345,20 @@ export default function CustomRsvpManager({
                       <div key={member.guest_id} className="px-3 py-2 text-[11px]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <span className="font-semibold text-[#0F1111]">
+                            <span className="font-semibold text-[#2A1810]">
                               {idx + 1}. {member.name}
                             </span>
                             {memberTable && (
                               <button
                                 type="button"
                                 onClick={() => onSelectTable?.(memberTable)}
-                                className="ml-2 font-semibold text-[#007185] hover:underline"
+                                className="ml-2 font-semibold text-[#0F766E] hover:underline"
                               >
                                 {memberTable}
                               </button>
                             )}
                             {badges.length > 0 && (
-                              <span className="ml-2 text-[#565959]">({badges.join(', ')})</span>
+                              <span className="ml-2 text-[#6B5344]">({badges.join(', ')})</span>
                             )}
                           </div>
 
@@ -371,8 +371,8 @@ export default function CustomRsvpManager({
                               disabled={loading}
                               className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold transition-colors disabled:opacity-50 ${
                                 isEditingMember
-                                  ? 'border-[#007185] bg-[#EDFDFF] text-[#007185]'
-                                  : 'border-[#D5D9D9] bg-white text-[#0F1111] hover:bg-[#F7FAFA]'
+                                  ? 'border-[#0F766E] bg-[#F0FDF9] text-[#0F766E]'
+                                  : 'border-[#E5D8C5] bg-white text-[#2A1810] hover:bg-[#FDF8F0]'
                               }`}
                             >
                               <Pencil className="h-2.5 w-2.5" />
@@ -382,7 +382,7 @@ export default function CustomRsvpManager({
                               type="button"
                               onClick={() => onDeleteSingleMember?.(fam.familyId, member.guest_id)}
                               disabled={loading}
-                              className="inline-flex items-center gap-1 rounded border border-[#D5D9D9] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#B12704] hover:bg-[#FDF3F2] disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded border border-[#E5D8C5] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#9F1239] hover:bg-[#FFF1F2] disabled:opacity-50"
                             >
                               <Trash2 className="h-2.5 w-2.5" />
                               Delete
@@ -391,12 +391,12 @@ export default function CustomRsvpManager({
                         </div>
 
                         {isEditingMember && (
-                          <div className="mt-2 grid grid-cols-1 items-center gap-2 rounded border border-[#D5D9D9] bg-white p-2 sm:grid-cols-12">
+                          <div className="mt-2 grid grid-cols-1 items-center gap-2 rounded border border-[#E5D8C5] bg-white p-2 sm:grid-cols-12">
                             <div className="sm:col-span-5">
-                              <span className="block text-[10px] font-semibold uppercase text-[#565959]">
+                              <span className="block text-[10px] font-semibold uppercase text-[#6B5344]">
                                 Current Member Name
                               </span>
-                              <span className="truncate font-semibold text-[#0F1111]">
+                              <span className="truncate font-semibold text-[#2A1810]">
                                 {member.name}
                               </span>
                             </div>
@@ -408,13 +408,13 @@ export default function CustomRsvpManager({
                                 onChange={(e) => setDraftMemberName(e.target.value)}
                                 aria-label={`Edit member name for ${member.name}`}
                                 placeholder="Enter member name"
-                                className="min-w-0 flex-1 rounded border border-[#888C8C] px-2 py-1 text-xs text-[#0F1111] focus:border-[#007185] focus:outline-none"
+                                className="min-w-0 flex-1 rounded border border-[#B8A690] px-2 py-1 text-xs text-[#2A1810] focus:border-[#0F766E] focus:outline-none"
                               />
                               <button
                                 type="button"
                                 onClick={() => handleSaveMemberEdit(member)}
                                 disabled={loading || !draftMemberName.trim()}
-                                className="inline-flex items-center gap-1 rounded bg-[#FF9900] px-2.5 py-1 text-[10px] font-bold text-[#0F1111] hover:bg-[#F3A847] disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-sm bg-[#C8A355] px-2.5 py-1 text-[10px] font-bold text-[#0E1A30] hover:bg-[#D5B46C] disabled:opacity-50"
                               >
                                 <Check className="h-3 w-3" />
                                 Save
@@ -423,7 +423,7 @@ export default function CustomRsvpManager({
                                 type="button"
                                 onClick={() => setEditingMemberId(null)}
                                 disabled={loading}
-                                className="rounded border border-[#D5D9D9] bg-white p-1 text-[#565959] hover:bg-[#F3F4F6]"
+                                className="rounded border border-[#E5D8C5] bg-white p-1 text-[#6B5344] hover:bg-[#FAF6EE]"
                                 aria-label="Cancel edit member"
                               >
                                 <X className="h-3 w-3" />

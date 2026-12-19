@@ -61,7 +61,7 @@ function canPlaceUnitAtTable(unitGuests, table, currentGuestIds, guestMap, apart
   return true;
 }
 
-function scoreUnitPlacement(unitGuests, table, weights) {
+function scoreUnitPlacement(unitGuests, table, weights, currentOccupied = 0) {
   let score = 0;
   let warmPrefs = 0;
   let hasElderOrVip = false;
@@ -83,6 +83,14 @@ function scoreUnitPlacement(unitGuests, table, weights) {
     score -= warmPrefs * 30;
     if (warmPrefs === 0) score += 20;
   }
+
+  // Preserve wheelchair tables gently for wheelchair units & break ties toward tight fills
+  const unitWc = unitGuests.filter((g) => g.requires_wheelchair).length;
+  if (unitWc === 0 && table.wheelchair_accessible) score -= 4;
+
+  const cap = Math.max(1, table.capacity || 10);
+  const after = currentOccupied + unitGuests.length;
+  if (after === cap) score += 2;
 
   if (table.near_stage && hasElderOrVip) score += 18;
   score += table.warmth_score * (warmPrefs > 0 ? 1.5 : 0.3);
@@ -440,7 +448,7 @@ export function solveInitialLocal(dataset) {
       if (!canPlaceUnitAtTable(unit.guests, table, assignments[table.table_id], guestMap, apartLookup)) {
         continue;
       }
-      const sc = scoreUnitPlacement(unit.guests, table, weights);
+      const sc = scoreUnitPlacement(unit.guests, table, weights, assignments[table.table_id].length);
       if (sc > bestScore) {
         bestScore = sc;
         bestTable = table;

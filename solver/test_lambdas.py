@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import base64
 import copy
+import csv
 import io
 import json
 import os
 import sys
 import types
 import zipfile
+from html import escape
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -338,7 +340,146 @@ def test_scan_lambda() -> None:
     print("[OK] Scan Lambda (CSV, XLSX, OCR, Textract fallback, sample CSV -> Solver) passed.")
 
 
+def test_hard_400_stress_suite() -> None:
+    """Stress-test CSV + XLSX scan, 400-guest solve (28/28 WC, 137 elders, 296 feuds), and chained RSVPs."""
+    import shaadi_trigger_lambda as trigger_fn
+
+    hard_csv = ROOT / "frontend" / "public" / "hard_400_stress_guests.csv"
+    assert hard_csv.exists(), f"Missing stress CSV: {hard_csv}"
+    csv_text = hard_csv.read_text(encoding="utf-8")
+
+    # 1. Scan 400-guest adversarial CSV
+    r_csv = scan_fn.lambda_handler({"filename": hard_csv.name, "csv_text": csv_text})
+    assert r_csv["statusCode"] == 200
+    scanned = json.loads(r_csv["body"])
+    assert scanned["summary"]["total_guests"] == 400
+    assert scanned["summary"]["wheelchairs"] == 28
+    assert scanned["summary"]["elders"] == 137
+    assert scanned["summary"]["keep_apart_pairs"] >= 290
+
+    # 2. Pack all 401 CSV rows into an .xlsx binary archive and test XML XLSX scanner end-to-end
+    with hard_csv.open("r", encoding="utf-8", newline="") as fh:
+        csv_rows = list(csv.reader(fh))
+    col_letters = "ABCDEFGHI"
+    xml_rows = []
+    for r_idx, row in enumerate(csv_rows, start=1):
+        cells = "".join(
+            f'<c r="{col_letters[c_idx]}{r_idx}" t="inlineStr"><is><t>{escape(val)}</t></is></c>'
+            for c_idx, val in enumerate(row[:9])
+        )
+        xml_rows.append(f'<row r="{r_idx}">{cells}</row>')
+    xlsx_buf = io.BytesIO()
+    with zipfile.ZipFile(xlsx_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f"<sheetData>{''.join(xml_rows)}</sheetData></worksheet>",
+        )
+    r_xlsx = scan_fn.lambda_handler(
+        {"filename": "hard_400_stress.xlsx", "content_base64": base64.b64encode(xlsx_buf.getvalue()).decode()}
+    )
+    assert r_xlsx["statusCode"] == 200
+    scanned_xlsx = json.loads(r_xlsx["body"])
+    assert scanned_xlsx["source_type"] == "xlsx"
+    assert scanned_xlsx["summary"]["total_guests"] == 400
+    assert scanned_xlsx["summary"]["wheelchairs"] == 28
+
+    # 3. Solve the 400-guest adversarial dataset with zero hard violations & zero split families
+    venue_tables = _load_demo_dataset()["tables"]
+    stress_ds = {
+        "event": {"event_id": "STRESS_400", "title": "Adversarial 400 Stress Test"},
+        "tables": venue_tables,
+        "guests": scanned_xlsx["guests"],
+        "constraints": scanned_xlsx["constraints"],
+    }
+    sol = solver_fn.lambda_handler({"planId": "plan_stress_400", "action": "solve", "dataset": stress_ds})
+    assert sol["status"] == "FEASIBLE"
+    m = sol["metrics"]
+    assert m["total_guests_seated"] == 400
+    assert m["hard_violations"] == 0
+    assert m["draught_violations"] == 0
+    assert m["wheelchair_violations"] == 0
+    assert m["keep_apart_violations"] == 0
+    assert m["split_families"] == 0
+
+    # 4. Chained Late RSVPs on top of saturated 400-guest hall
+    res1 = solver_fn.lambda_handler(
+        {
+            "planId": "plan_stress_400",
+            "action": "late_rsvp",
+            "dataset": stress_ds,
+            "previous_assignments": sol["assignments"],
+            "new_family": {
+                "family_name": "Bhardwaj Late Arrival",
+                "side": "bride",
+                "guest_count": 8,
+                "elder_count": 3,
+                "wheelchair_count": 0,
+                "prefers_warm_table": True,
+                "avoid_family_ids": [stress_ds["guests"][0]["family_id"], stress_ds["guests"][120]["family_id"]],
+            },
+        }
+    )
+    assert res1["status"] == "FEASIBLE"
+    assert res1["metrics"]["total_guests_seated"] == 408
+    assert res1["metrics"]["hard_violations"] == 0
+    assert res1["metrics"]["split_families"] == 0
+
+    ds2 = copy.deepcopy(stress_ds)
+    ds2["guests"].extend(res1["added_guests"])
+    res2 = solver_fn.lambda_handler(
+        {
+            "planId": "plan_stress_400",
+            "action": "late_rsvp",
+            "dataset": ds2,
+            "previous_assignments": res1["assignments"],
+            "new_family": {
+                "family_name": "Youth College Afterparty",
+                "side": "groom",
+                "guest_count": 10,
+                "elder_count": 0,
+                "wheelchair_count": 0,
+                "prefers_warm_table": False,
+                "avoid_family_ids": [],
+            },
+        }
+    )
+    assert res2["status"] == "FEASIBLE"
+    assert res2["metrics"]["total_guests_seated"] == 418
+    assert res2["metrics"]["hard_violations"] == 0
+    assert res2["metrics"]["split_families"] == 0
+
+    # 5. Pre-flight guards reject 29th wheelchair and >450 capacity overflow
+    ds3 = copy.deepcopy(ds2)
+    ds3["guests"].extend(res2["added_guests"])
+    wc_err = trigger_fn._validate_request(
+        {
+            "action": "late_rsvp",
+            "dataset": ds3,
+            "previous_assignments": res2["assignments"],
+            "new_family": {"family_name": "29th Wheelchair", "side": "bride", "guest_count": 2, "wheelchair_count": 1},
+        }
+    )
+    assert wc_err and wc_err["code"] == "WHEELCHAIR_CAPACITY_EXCEEDED"
+
+    cap_err = trigger_fn._validate_request(
+        {
+            "action": "late_rsvp",
+            "dataset": ds3,
+            "previous_assignments": res2["assignments"],
+            "new_family": {"family_name": "Hall Overflow", "side": "groom", "guest_count": 35},
+        }
+    )
+    assert cap_err and cap_err["code"] == "CAPACITY_EXCEEDED"
+
+    print(
+        f"[OK] Hard 400 Stress (CSV+XLSX, 28/28 WC, 137 elders, 296 feuds, 418 chained, overflow guards) passed: "
+        f"warm={m['warm_preferences_satisfied']}, violations=0, splits=0"
+    )
+
+
 if __name__ == "__main__":
     test_solver_and_late_rsvp()
     test_aws_wrapper_lambdas_with_mock_boto3()
     test_scan_lambda()
+    test_hard_400_stress_suite()
