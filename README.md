@@ -214,5 +214,5 @@ Copy the `ApiInvokeUrl` stack output into `VITE_API_BASE_URL` in **AWS Amplify**
 | Member | GitHub | Focus Area |
 | --- | --- | --- |
 | Kritika | [`@kr307`](https://github.com/kr307) | Data contract (`contract.json`), 400-guest demo dataset (`demo_400.json`), validation scripts, documentation |
-| ARC7666 | [`@ARC7666`](https://github.com/ARC7666) | Frontend UI (`TableDirectory`, `Floorplan2D`, `RulesView`, `TableInspector`), AWS Amplify setup, initial SAM infra & solver |
-| shubh-exe23 | [`@shubh-exe23`](https://github.com/shubh-exe23) | AWS Lambda backend (`ShaadiTriggerLambda`, `ShaadiSolverLambda` custom `new_family` & `churn_summary`, `ShaadiSavePlanLambda` DynamoDB persistence) |
+| Ankit | [`@ARC7666`](https://github.com/ARC7666) | Frontend UI (`TableDirectory`, `Floorplan2D`, `RulesView`, `TableInspector`), AWS Amplify setup, initial SAM infra & solver |
+| Subayan | [`@shubh-exe23`](https://github.com/shubh-exe23) | AWS Lambda backend (`ShaadiTriggerLambda`, `ShaadiSolverLambda` custom `new_family` & `churn_summary`, `ShaadiSavePlanLambda` DynamoDB persistence) |
