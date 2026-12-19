@@ -280,6 +280,8 @@ def _build_custom_late_rsvp(
         str(fid).strip() for fid in (new_family.get("avoid_family_ids") or []) if str(fid).strip()
     }
 
+    default_dietary = str(new_family.get("dietary") or "veg").strip() or "veg"
+
     raw_members = new_family.get("members")
     use_members = isinstance(raw_members, list) and len(raw_members) > 0
 
@@ -318,7 +320,7 @@ def _build_custom_late_rsvp(
                 else (i < fallback_wc)
             )
             custom_name = str(m.get("name") or "").strip()
-            dietary = str(m.get("dietary") or "veg").strip() or "veg"
+            dietary = str(m.get("dietary") or default_dietary).strip() or "veg"
             m_warm = bool(m.get("prefers_warm_table", prefers_warm))
             m_stage = bool(m.get("prefers_near_stage", prefers_near_stage))
             m_draught = bool(m.get("avoid_draught", is_elder or needs_wc or m_warm))
@@ -327,7 +329,7 @@ def _build_custom_late_rsvp(
             is_elder = i < fallback_elders
             needs_wc = i < fallback_wc
             custom_name = m.strip()
-            dietary = "veg"
+            dietary = default_dietary
             m_warm = prefers_warm
             m_stage = prefers_near_stage
             m_draught = is_elder or needs_wc or m_warm
@@ -336,7 +338,7 @@ def _build_custom_late_rsvp(
             is_elder = i < fallback_elders
             needs_wc = i < fallback_wc
             custom_name = ""
-            dietary = "veg"
+            dietary = default_dietary
             m_warm = prefers_warm
             m_stage = prefers_near_stage
             m_draught = is_elder or needs_wc or m_warm

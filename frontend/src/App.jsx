@@ -160,6 +160,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState('tables'); // 'tables' | 'map' | 'rules'
   const [selectedTableId, setSelectedTableId] = useState('T01');
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [filterTier, setFilterTier] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -388,6 +389,7 @@ export default function App() {
       setFilterTier('all');
       setSearchQuery('');
       setSelectedTableId(targetDataset.tables[0]?.table_id || 'T01');
+      setMobileInspectorOpen(false);
       setActiveTab('tables');
       setScreen('workspace');
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -416,6 +418,7 @@ export default function App() {
     setFilterTier('all');
     setSearchQuery('');
     setSelectedTableId('T01');
+    setMobileInspectorOpen(false);
     setActiveTab('tables');
     setScreen('workspace');
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -437,6 +440,7 @@ export default function App() {
     setSearchQuery('');
     setError('');
     setConfirmEmptyOpen(false);
+    setMobileInspectorOpen(false);
     setHallEmptiedNotice(true);
     syncUrlPlanId(null);
     setScreen('intake');
@@ -791,6 +795,11 @@ export default function App() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleSelectTableFromView(tid) {
+    setSelectedTableId(tid);
+    setMobileInspectorOpen(true);
   }
 
   async function handleCopyShareLink() {
@@ -1220,6 +1229,7 @@ export default function App() {
             guestToTable={guestToTable}
             onJumpToTable={(tid) => {
               setSelectedTableId(tid);
+              setMobileInspectorOpen(true);
               setActiveTab('tables');
               window.requestAnimationFrame(() => {
                 document
@@ -1237,7 +1247,7 @@ export default function App() {
                   assignments={solution?.assignments || {}}
                   guestMap={guestMap}
                   selectedTableId={selectedTable.table_id}
-                  onSelectTable={setSelectedTableId}
+                  onSelectTable={handleSelectTableFromView}
                   highlightedTableIds={highlightedTableIds}
                   changedTableIds={changedTableIds}
                   lateRsvpTableIds={lateRsvpTableIds}
@@ -1249,7 +1259,7 @@ export default function App() {
                   tables={baseDataset.tables}
                   assignments={solution?.assignments || {}}
                   selectedTableId={selectedTable.table_id}
-                  onSelectTable={setSelectedTableId}
+                  onSelectTable={handleSelectTableFromView}
                   highlightedTableIds={highlightedTableIds}
                   changedTableIds={changedTableIds}
                   lateRsvpTableIds={lateRsvpTableIds}
@@ -1286,6 +1296,36 @@ export default function App() {
         )}
       </main>
       </div>
+
+      {/* Mobile-only Half-Page Bottom Sheet on Table Click */}
+      {mobileInspectorOpen && activeTab !== 'rules' && (
+        <div
+          className="fixed inset-0 z-[45] flex items-end bg-[#0E1A30]/45 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Table ${selectedTable.table_id} guest details`}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMobileInspectorOpen(false);
+          }}
+        >
+          <div className="mobile-sheet-up h-[54vh] max-h-[62vh] w-full">
+            <TableInspector
+              table={selectedTable}
+              seatedGuestIds={seatedAtSelected}
+              guestMap={guestMap}
+              guestToTable={guestToTable}
+              keepApartPairs={allKeepApartPairs}
+              movedGuestLookup={movedGuestLookup}
+              loading={loading}
+              isMobileSheet
+              onClose={() => setMobileInspectorOpen(false)}
+              onSelectTable={handleSelectTableFromView}
+              onEditGuest={handleUpdateTableGuest}
+              onDeleteGuests={handleDeleteTableGuests}
+            />
+          </div>
+        </div>
+      )}
 
       <LateRsvpModal
         isOpen={modalOpen}

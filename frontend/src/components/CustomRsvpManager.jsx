@@ -340,6 +340,7 @@ export default function CustomRsvpManager({
                     const badges = [];
                     if (member.age_group === 'elder') badges.push('Elder');
                     if (member.requires_wheelchair) badges.push('Wheelchair');
+                    if (member.dietary) badges.push(member.dietary.replace('_', '-').toUpperCase());
 
                     return (
                       <div key={member.guest_id} className="px-3 py-2 text-[11px]">

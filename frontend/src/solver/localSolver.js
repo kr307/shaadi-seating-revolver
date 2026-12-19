@@ -194,7 +194,7 @@ function buildCustomLateRsvp(dataset, newFamily, previousAssignments = null) {
     let customName = '';
     let isElder = i < fallbackElders;
     let needsWc = i < fallbackWc;
-    let dietary = 'veg';
+    let dietary = String(newFamily.dietary || 'veg').trim() || 'veg';
     let mWarm = prefersWarm;
     let mDraught = isElder || needsWc || prefersWarm;
 
@@ -204,7 +204,7 @@ function buildCustomLateRsvp(dataset, newFamily, previousAssignments = null) {
         ? Boolean(m.is_elder) || String(m.age_group || '').toLowerCase() === 'elder'
         : i < fallbackElders;
       needsWc = hasMemberWc ? Boolean(m.requires_wheelchair) : i < fallbackWc;
-      dietary = String(m.dietary || 'veg').trim() || 'veg';
+      dietary = String(m.dietary || newFamily.dietary || 'veg').trim() || 'veg';
       mWarm = m.prefers_warm_table !== undefined ? Boolean(m.prefers_warm_table) : prefersWarm;
       mDraught = m.avoid_draught !== undefined ? Boolean(m.avoid_draught) : isElder || needsWc || mWarm;
     } else if (typeof m === 'string') {

@@ -2,7 +2,14 @@ import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import CustomRsvpManager from './CustomRsvpManager';
 
-function buildDefaultMembers(count, elderCount, wcCount, prevMembers = []) {
+const DIETARY_OPTIONS = [
+  { value: 'veg', label: 'Veg' },
+  { value: 'non_veg', label: 'Non-Veg' },
+  { value: 'jain', label: 'Jain' },
+  { value: 'vegan', label: 'Vegan' },
+];
+
+function buildDefaultMembers(count, elderCount, wcCount, prevMembers = [], defaultDietary = 'veg') {
   return Array.from({ length: count }, (_, idx) => {
     const prev = prevMembers[idx];
     if (prev) return prev;
@@ -10,6 +17,7 @@ function buildDefaultMembers(count, elderCount, wcCount, prevMembers = []) {
       name: '',
       is_elder: idx < elderCount,
       requires_wheelchair: idx < wcCount,
+      dietary: defaultDietary,
     };
   });
 }
@@ -37,7 +45,8 @@ export default function LateRsvpModal({
   const [guestCount, setGuestCount] = useState(4);
   const [elderCount, setElderCount] = useState(1);
   const [wheelchairCount, setWheelchairCount] = useState(0);
-  const [members, setMembers] = useState(() => buildDefaultMembers(4, 1, 0));
+  const [defaultDietary, setDefaultDietary] = useState('veg');
+  const [members, setMembers] = useState(() => buildDefaultMembers(4, 1, 0, [], 'veg'));
   const [prefersWarm, setPrefersWarm] = useState(true);
   const [avoidFamilyIds, setAvoidFamilyIds] = useState([]);
   const [familyFilter, setFamilyFilter] = useState('');
@@ -58,10 +67,15 @@ export default function LateRsvpModal({
   function handleGuestCountChange(nextVal) {
     const parsed = Math.max(1, Math.min(20, Number.parseInt(nextVal || '1', 10) || 1));
     setGuestCount(parsed);
-    const nextMembers = buildDefaultMembers(parsed, elderCount, wheelchairCount, members);
+    const nextMembers = buildDefaultMembers(parsed, elderCount, wheelchairCount, members, defaultDietary);
     setMembers(nextMembers);
     setElderCount(nextMembers.filter((m) => m.is_elder).length);
     setWheelchairCount(nextMembers.filter((m) => m.requires_wheelchair).length);
+  }
+
+  function handleDefaultDietaryChange(nextDiet) {
+    setDefaultDietary(nextDiet);
+    setMembers((prev) => prev.map((m) => ({ ...m, dietary: nextDiet })));
   }
 
   function handleElderCountChange(nextVal) {
@@ -111,12 +125,14 @@ export default function LateRsvpModal({
       name: m.name.trim() || `${trimmed} (${m.is_elder ? `Elder ${idx + 1}` : `Member ${idx + 1}`})`,
       is_elder: Boolean(m.is_elder),
       requires_wheelchair: Boolean(m.requires_wheelchair),
+      dietary: m.dietary || defaultDietary || 'veg',
     }));
 
     setFormError('');
     await onSubmit({
       family_name: trimmed,
       side,
+      dietary: defaultDietary,
       guest_count: formattedMembers.length,
       elder_count: formattedMembers.filter((m) => m.is_elder).length,
       wheelchair_count: formattedMembers.filter((m) => m.requires_wheelchair).length,
@@ -253,7 +269,7 @@ export default function LateRsvpModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div>
                 <label className="mb-1 block font-semibold text-[#2A1810]" htmlFor="new-guest-count">
                   Guests
@@ -298,6 +314,24 @@ export default function LateRsvpModal({
                   className="w-full rounded-md border border-[#B8A690] px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
                 />
               </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-[#2A1810]" htmlFor="new-default-dietary">
+                  Dietary
+                </label>
+                <select
+                  id="new-default-dietary"
+                  value={defaultDietary}
+                  onChange={(e) => handleDefaultDietaryChange(e.target.value)}
+                  className="w-full rounded-md border border-[#B8A690] bg-white px-2.5 py-1.5 text-xs text-[#2A1810] focus:border-[#0F766E] focus:ring-1 focus:ring-[#0F766E] focus:outline-none"
+                >
+                  {DIETARY_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Individual Family Member Names */}
@@ -328,6 +362,18 @@ export default function LateRsvpModal({
                       placeholder={`Member ${idx + 1} name (e.g. Dada Rajendra)`}
                       className="min-w-[140px] flex-1 rounded border border-[#E5D8C5] px-2 py-1 text-xs text-[#2A1810] focus:border-[#0F766E] focus:outline-none"
                     />
+                    <select
+                      aria-label={`Dietary preference for member ${idx + 1}`}
+                      value={member.dietary || defaultDietary}
+                      onChange={(e) => updateMember(idx, { dietary: e.target.value })}
+                      className="rounded border border-[#E5D8C5] bg-white px-2 py-1 text-[11px] text-[#2A1810] focus:border-[#0F766E] focus:outline-none"
+                    >
+                      {DIETARY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                     <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[#2A1810]">
                       <input
                         type="checkbox"

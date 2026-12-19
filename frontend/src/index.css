@@ -91,6 +91,21 @@
   animation: tourStepIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes mobileSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mobile-sheet-up {
+  animation: mobileSheetUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /**
  * Architectural block-stamped haveli arch & lotus trellis wall motif
  * subtly embossed onto warm cream-peach lime plaster (#FAF3E8 -> #F7EDE0).
