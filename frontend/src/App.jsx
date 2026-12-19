@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Link2, Plus, Search, X } from 'lucide-react';
 import demoDataset from '../../demo_400.json';
-import { getSavedPlan, isLiveBackendConfigured, simulateLateRsvp, solveSeating } from './api';
+import {
+  getSavedPlan,
+  isLiveBackendConfigured,
+  simulateLateRsvp,
+  solveSeating,
+  syncPlanChanges,
+} from './api';
+import CustomRsvpManager from './components/CustomRsvpManager';
 import Floorplan2D from './components/Floorplan2D';
 import LateRsvpModal from './components/LateRsvpModal';
 import RulesView from './components/RulesView';
@@ -41,6 +48,59 @@ function loadLocalPlanSnapshot(planId) {
   } catch {
     return null;
   }
+}
+
+function buildDatasetWithAdditions(guestsToAdd, extraPairs) {
+  if (guestsToAdd.length === 0 && extraPairs.length === 0) {
+    return demoDataset;
+  }
+
+  const baseIds = new Set(demoDataset.guests.map((g) => g.guest_id));
+  const mergedGuests = [...demoDataset.guests];
+  for (const g of guestsToAdd) {
+    if (!baseIds.has(g.guest_id)) {
+      mergedGuests.push(g);
+      baseIds.add(g.guest_id);
+    }
+  }
+
+  const existingGroupIds = new Set(
+    demoDataset.constraints.keep_together_groups.map((grp) => grp.group_id)
+  );
+  const extraGroupsMap = new Map();
+  for (const g of guestsToAdd) {
+    const groupId = g.family_id === 'FAM_LATE_01' ? 'KTG_FAM_LATE_01' : `KTG_${g.family_id}`;
+    if (existingGroupIds.has(groupId)) continue;
+    if (!extraGroupsMap.has(groupId)) {
+      extraGroupsMap.set(groupId, {
+        group_id: groupId,
+        label: g.family_name,
+        guest_ids: [],
+        priority: 'hard',
+      });
+    }
+    extraGroupsMap.get(groupId).guest_ids.push(g.guest_id);
+  }
+
+  return {
+    ...demoDataset,
+    event: {
+      ...demoDataset.event,
+      total_guests: mergedGuests.length,
+    },
+    guests: mergedGuests,
+    constraints: {
+      ...demoDataset.constraints,
+      keep_together_groups: [
+        ...demoDataset.constraints.keep_together_groups,
+        ...extraGroupsMap.values(),
+      ],
+      keep_apart_pairs: [
+        ...demoDataset.constraints.keep_apart_pairs,
+        ...extraPairs,
+      ],
+    },
+  };
 }
 
 export default function App() {
@@ -83,56 +143,10 @@ export default function App() {
   );
 
   // Keep dataset synced with previously added families so chained late RSVPs retain all metadata & wheelchair counts
-  const activeDataset = useMemo(() => {
-    if (addedGuests.length === 0 && extraApartPairs.length === 0) {
-      return demoDataset;
-    }
-
-    const baseIds = new Set(demoDataset.guests.map((g) => g.guest_id));
-    const mergedGuests = [...demoDataset.guests];
-    for (const g of addedGuests) {
-      if (!baseIds.has(g.guest_id)) {
-        mergedGuests.push(g);
-        baseIds.add(g.guest_id);
-      }
-    }
-
-    const existingGroupIds = new Set(demoDataset.constraints.keep_together_groups.map((grp) => grp.group_id));
-    const extraGroupsMap = new Map();
-    for (const g of addedGuests) {
-      const groupId = g.family_id === 'FAM_LATE_01' ? 'KTG_FAM_LATE_01' : `KTG_${g.family_id}`;
-      if (existingGroupIds.has(groupId)) continue;
-      if (!extraGroupsMap.has(groupId)) {
-        extraGroupsMap.set(groupId, {
-          group_id: groupId,
-          label: g.family_name,
-          guest_ids: [],
-          priority: 'hard',
-        });
-      }
-      extraGroupsMap.get(groupId).guest_ids.push(g.guest_id);
-    }
-
-    return {
-      ...demoDataset,
-      event: {
-        ...demoDataset.event,
-        total_guests: mergedGuests.length,
-      },
-      guests: mergedGuests,
-      constraints: {
-        ...demoDataset.constraints,
-        keep_together_groups: [
-          ...demoDataset.constraints.keep_together_groups,
-          ...extraGroupsMap.values(),
-        ],
-        keep_apart_pairs: [
-          ...demoDataset.constraints.keep_apart_pairs,
-          ...extraApartPairs,
-        ],
-      },
-    };
-  }, [addedGuests, extraApartPairs]);
+  const activeDataset = useMemo(
+    () => buildDatasetWithAdditions(addedGuests, extraApartPairs),
+    [addedGuests, extraApartPairs]
+  );
 
   const existingFamilies = useMemo(() => {
     const famMap = new Map();
@@ -157,6 +171,28 @@ export default function App() {
     }
     return map;
   }, [solution]);
+
+  const customLateFamilies = useMemo(() => {
+    const famMap = new Map();
+    for (const g of addedGuests) {
+      if (!famMap.has(g.family_id)) {
+        famMap.set(g.family_id, {
+          familyId: g.family_id,
+          familyName: g.family_name,
+          side: g.side || 'bride',
+          members: [],
+          tableIds: [],
+        });
+      }
+      const entry = famMap.get(g.family_id);
+      entry.members.push(g);
+      const tid = guestToTable.get(g.guest_id);
+      if (tid && !entry.tableIds.includes(tid)) {
+        entry.tableIds.push(tid);
+      }
+    }
+    return [...famMap.values()];
+  }, [addedGuests, guestToTable]);
 
   const movedGuestLookup = useMemo(() => {
     const map = new Map();
@@ -407,6 +443,162 @@ export default function App() {
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleEditFamilyName(familyId, nextFamilyName) {
+    if (!solution?.assignments || loading) return;
+    const targetMembers = addedGuests.filter((g) => g.family_id === familyId);
+    if (targetMembers.length === 0) return;
+
+    const oldFamilyName = targetMembers[0].family_name;
+    const nextAddedGuests = addedGuests.map((g) => {
+      if (g.family_id !== familyId) return g;
+      const defaultPrefix = `${oldFamilyName} Member `;
+      const nextGuestName = g.name.startsWith(defaultPrefix)
+        ? `${nextFamilyName} Member ${g.name.slice(defaultPrefix.length)}`
+        : g.name;
+      return {
+        ...g,
+        family_name: nextFamilyName,
+        name: nextGuestName,
+      };
+    });
+
+    const targetIds = new Set(targetMembers.map((g) => g.guest_id));
+    const nextExtraPairs = extraApartPairs.map((pair) =>
+      targetIds.has(pair.guest_a) || targetIds.has(pair.guest_b)
+        ? { ...pair, reason: pair.reason.replace(oldFamilyName, nextFamilyName) }
+        : pair
+    );
+
+    setLoading(true);
+    setError('');
+    try {
+      const nextDataset = buildDatasetWithAdditions(nextAddedGuests, nextExtraPairs);
+      const res = await syncPlanChanges(nextDataset, solution.assignments);
+      setAddedGuests(nextAddedGuests);
+      setExtraApartPairs(nextExtraPairs);
+      setSolution(res);
+      if (lastRsvpInfo?.familyName === oldFamilyName) {
+        setLastRsvpInfo((prev) => (prev ? { ...prev, familyName: nextFamilyName } : null));
+      }
+      if (res.planId) {
+        syncUrlPlanId(res.planId);
+        saveLocalPlanSnapshot(res.planId, res, nextAddedGuests, nextExtraPairs);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update family name');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleEditMemberName(guestId, nextName) {
+    if (!solution?.assignments || loading) return;
+    const exists = addedGuests.some((g) => g.guest_id === guestId);
+    if (!exists) return;
+
+    const nextAddedGuests = addedGuests.map((g) =>
+      g.guest_id === guestId ? { ...g, name: nextName } : g
+    );
+
+    setLoading(true);
+    setError('');
+    try {
+      const nextDataset = buildDatasetWithAdditions(nextAddedGuests, extraApartPairs);
+      const res = await syncPlanChanges(nextDataset, solution.assignments);
+      setAddedGuests(nextAddedGuests);
+      setSolution(res);
+      if (res.planId) {
+        syncUrlPlanId(res.planId);
+        saveLocalPlanSnapshot(res.planId, res, nextAddedGuests, extraApartPairs);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update member name');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function removeGuestsByIds(familyId, removedIds, familyName, remainingCount) {
+    const nextAddedGuests = addedGuests.filter((g) => !removedIds.has(g.guest_id));
+    const nextExtraPairs = extraApartPairs.filter(
+      (p) => !removedIds.has(p.guest_a) && !removedIds.has(p.guest_b)
+    );
+
+    const nextAssignments = {};
+    for (const [tid, gids] of Object.entries(solution.assignments)) {
+      nextAssignments[tid] = gids.filter((id) => !removedIds.has(id));
+    }
+
+    setLoading(true);
+    setError('');
+    try {
+      const nextDataset = buildDatasetWithAdditions(nextAddedGuests, nextExtraPairs);
+      const res = await syncPlanChanges(nextDataset, nextAssignments);
+      setAddedGuests(nextAddedGuests);
+      setExtraApartPairs(nextExtraPairs);
+      setSolution(res);
+      if (familyId === 'FAM_LATE_01' && remainingCount === 0) {
+        setPresetApplied(false);
+      }
+      if (nextAddedGuests.length === 0) {
+        setLastRsvpInfo(null);
+        setShowMovedDetails(false);
+        if (filterTier === 'changed') setFilterTier('all');
+      } else {
+        setLastRsvpInfo({
+          familyName,
+          count: remainingCount,
+          tables: Object.entries(nextAssignments)
+            .filter(([, gids]) =>
+              gids.some((id) =>
+                nextAddedGuests.some((g) => g.guest_id === id && g.family_id === familyId)
+              )
+            )
+            .map(([tid]) => tid),
+          churnSummary: null,
+        });
+      }
+      if (res.planId) {
+        syncUrlPlanId(res.planId);
+        saveLocalPlanSnapshot(res.planId, res, nextAddedGuests, nextExtraPairs);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete guests from family');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDeleteFamilyMembers(familyId, countToRemove) {
+    if (!solution?.assignments || loading) return;
+    const familyMembers = addedGuests.filter((g) => g.family_id === familyId);
+    if (familyMembers.length === 0) return;
+
+    const clampedCount = Math.max(1, Math.min(familyMembers.length, countToRemove));
+    const removedIds = new Set(
+      familyMembers.slice(familyMembers.length - clampedCount).map((g) => g.guest_id)
+    );
+    await removeGuestsByIds(
+      familyId,
+      removedIds,
+      familyMembers[0].family_name,
+      familyMembers.length - clampedCount
+    );
+  }
+
+  async function handleDeleteSingleMember(familyId, guestId) {
+    if (!solution?.assignments || loading) return;
+    const familyMembers = addedGuests.filter((g) => g.family_id === familyId);
+    if (!familyMembers.some((g) => g.guest_id === guestId)) return;
+
+    await removeGuestsByIds(
+      familyId,
+      new Set([guestId]),
+      familyMembers[0].family_name,
+      familyMembers.length - 1
+    );
   }
 
   async function handleCopyShareLink() {
@@ -712,6 +904,20 @@ export default function App() {
           </section>
         )}
 
+        {/* Custom RSVP Families Management (Edit Name & Delete Selected Count) */}
+        {customLateFamilies.length > 0 && (
+          <CustomRsvpManager
+            families={customLateFamilies}
+            guestToTable={guestToTable}
+            loading={loading}
+            onEditFamilyName={handleEditFamilyName}
+            onEditMemberName={handleEditMemberName}
+            onDeleteFamilyMembers={handleDeleteFamilyMembers}
+            onDeleteSingleMember={handleDeleteSingleMember}
+            onSelectTable={setSelectedTableId}
+          />
+        )}
+
         {/* Zone Filter Bar (only on Seating Plan & Map) */}
         {activeTab !== 'rules' && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -802,6 +1008,12 @@ export default function App() {
         onSubmit={handleCustomLateRsvpSubmit}
         loading={loading}
         families={existingFamilies}
+        customLateFamilies={customLateFamilies}
+        onEditFamilyName={handleEditFamilyName}
+        onEditMemberName={handleEditMemberName}
+        onDeleteFamilyMembers={handleDeleteFamilyMembers}
+        onDeleteSingleMember={handleDeleteSingleMember}
+        onSelectTable={setSelectedTableId}
         remainingSeats={Math.max(0, totalSeats - seatedCount)}
         totalCapacity={totalSeats}
         remainingWheelchairSlots={Math.max(0, totalWheelchairSlots - usedWheelchairSlots)}

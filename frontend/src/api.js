@@ -1,4 +1,4 @@
-import { solveInitialLocal, solveLateRsvpLocal } from './solver/localSolver';
+import { auditPlanLocal, solveInitialLocal, solveLateRsvpLocal } from './solver/localSolver';
 
 /**
  * API client for Shaadi Seating Revolver.
@@ -98,4 +98,21 @@ export async function simulateLateRsvp(dataset, previousAssignments = null, newF
     return callGenerateEndpoint(payload);
   }
   return solveLateRsvpLocal(dataset, previousAssignments, newFamily);
+}
+
+/**
+ * Re-audit and persist updated assignments after editing or deleting a custom RSVP family.
+ * Strips simulated_late_rsvp so the backend audits in-place with zero churn and saves to DynamoDB.
+ */
+export async function syncPlanChanges(dataset, updatedAssignments) {
+  if (isLiveBackendConfigured()) {
+    const cleanDataset = { ...dataset };
+    delete cleanDataset.simulated_late_rsvp;
+    return callGenerateEndpoint({
+      action: 'late_rsvp',
+      dataset: cleanDataset,
+      previous_assignments: updatedAssignments,
+    });
+  }
+  return auditPlanLocal(dataset, updatedAssignments);
 }
