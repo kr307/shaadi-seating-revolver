@@ -900,7 +900,7 @@ export default function App() {
   const wcTablesCount = baseDataset.tables.filter((t) => t.wheelchair_accessible).length;
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-palace-wall text-[#1B2230]">
+    <div className="relative min-h-screen overflow-x-clip bg-palace-wall-soft text-[#1B2230]">
       {/* Bespoke Midnight Navy Header with Curved Gold Architectural Silhouette */}
       <header className="relative z-20 bg-[#0E1A30] text-[#FAF3E8]">
         <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-4 px-4 pt-3.5 pb-2.5 sm:px-6">
@@ -911,7 +911,7 @@ export default function App() {
               className="h-12 w-auto shrink-0 object-contain sm:h-14"
             />
             <div className="hidden border-l border-[#C8A355]/35 pl-3.5 sm:block">
-              <p className="font-serif text-sm font-medium tracking-wide text-[#FAF3E8]">
+              <p className="font-serif text-xs font-medium tracking-[0.14em] text-[#FAF3E8] uppercase">
                 Shaadi aapki
               </p>
               <p className="font-serif text-xs italic tracking-wide text-[#DFC078]">
@@ -920,7 +920,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               data-tour="scan-btn"
@@ -1046,21 +1046,13 @@ export default function App() {
                   : ''}
               </span>
             )}
-            {solution?.planId && (
-              <span>
-                Plan: <strong className="font-mono text-[#0E1A30]">{solution.planId}</strong>
-              </span>
-            )}
-            <span>
-              {isLiveBackendConfigured() ? 'Connected to AWS API' : 'Local solver mode'}
-            </span>
           </div>
         </div>
       </div>
 
       <div className="relative">
         {/* Floral side garlands anchored at top so they scroll naturally up out of view */}
-        <PageSideGarlands />
+        <PageSideGarlands sway={false} double={false} />
 
         <main className="relative z-10 mx-auto max-w-[1320px] space-y-5 px-4 py-5 sm:px-6 xl:px-14">
         {/* Empty Hall Notice when viewing 0/450 empty tables */}
@@ -1073,7 +1065,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setScreen('intake')}
-              className="rounded-full bg-[#C8A355] px-4 py-1.5 font-bold text-[#0E1A30] hover:bg-[#D5B46C]"
+              className="rounded-lg bg-[#C8A355] px-4 py-1.5 font-bold text-[#0E1A30] hover:bg-[#D5B46C]"
             >
               Upload or Enter Guests
             </button>

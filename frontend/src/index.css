@@ -26,6 +26,21 @@
   }
 }
 
+/* Smoothly adaptive typography on laptop/desktop screens (phone stays unchanged) */
+@media (min-width: 1024px) {
+  html {
+    font-size: clamp(18px, 1.35vw, 22px);
+  }
+
+  .text-\[10px\] {
+    font-size: 0.75rem;
+  }
+
+  .text-\[11px\] {
+    font-size: 0.85rem;
+  }
+}
+
 /* Subtle refined scrollbars matching parchment & navy palette */
 ::-webkit-scrollbar {
   width: 8px;
@@ -106,11 +121,61 @@
   animation: mobileSheetUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Mirrored synchronized breeze sway for hanging floral garlands */
+@keyframes garlandSwayLeftSync {
+  0%, 100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes garlandSwayRightSync {
+  0%, 100% {
+    transform: rotate(2deg);
+  }
+  50% {
+    transform: rotate(-2deg);
+  }
+}
+
+.garland-sway-left,
+.garland-sway-long-left {
+  transform-origin: top center;
+  animation: garlandSwayLeftSync 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.garland-sway-right,
+.garland-sway-long-right {
+  transform-origin: top center;
+  animation: garlandSwayRightSync 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .garland-sway-left,
+  .garland-sway-right,
+  .garland-sway-long-left,
+  .garland-sway-long-right {
+    animation: none;
+  }
+}
+
 /**
  * Architectural block-stamped haveli arch & lotus trellis wall motif
  * subtly embossed onto warm cream-peach lime plaster (#FAF3E8 -> #F7EDE0).
  */
 .bg-palace-wall {
+  background-color: #faf3e8;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='144' viewBox='0 0 120 144'%3E%3Cg fill='none' stroke='%239A723B' stroke-opacity='0.15' stroke-width='1.1'%3E%3Cpath d='M10 144 V66 C10 49 21 38 35 32 C47 27 54 18 60 10 C66 18 73 27 85 32 C99 38 110 49 110 66 V144'/%3E%3Cpath d='M18 144 V68 C18 54 27 45 39 40 C49 36 55 29 60 22 C65 29 71 36 81 40 C93 45 102 54 102 68 V144' stroke-opacity='0.1'/%3E%3Ccircle cx='60' cy='78' r='11'/%3E%3Cpath d='M60 63 L64 74 L75 78 L64 82 L60 93 L56 82 L45 78 L56 74 Z' stroke-opacity='0.13'/%3E%3Cpath d='M0 72 L10 62 M110 62 L120 72 M0 12 L12 0 M108 0 L120 12' stroke-opacity='0.11'/%3E%3Ccircle cx='60' cy='122' r='3' fill='%239A723B' fill-opacity='0.12' stroke='none'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(ellipse at top center, rgba(246, 224, 194, 0.45), rgba(250, 243, 232, 0.15) 68%);
+  background-size: 120px 144px, 100% 100%;
+}
+
+.bg-palace-wall-soft {
   background-color: #faf3e8;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='144' viewBox='0 0 120 144'%3E%3Cg fill='none' stroke='%239A723B' stroke-opacity='0.085' stroke-width='1'%3E%3Cpath d='M10 144 V66 C10 49 21 38 35 32 C47 27 54 18 60 10 C66 18 73 27 85 32 C99 38 110 49 110 66 V144'/%3E%3Cpath d='M18 144 V68 C18 54 27 45 39 40 C49 36 55 29 60 22 C65 29 71 36 81 40 C93 45 102 54 102 68 V144' stroke-opacity='0.055'/%3E%3Ccircle cx='60' cy='78' r='11'/%3E%3Cpath d='M60 63 L64 74 L75 78 L64 82 L60 93 L56 82 L45 78 L56 74 Z' stroke-opacity='0.075'/%3E%3Cpath d='M0 72 L10 62 M110 62 L120 72 M0 12 L12 0 M108 0 L120 12' stroke-opacity='0.06'/%3E%3Ccircle cx='60' cy='122' r='3' fill='%239A723B' fill-opacity='0.06' stroke='none'/%3E%3C/g%3E%3C/svg%3E"),

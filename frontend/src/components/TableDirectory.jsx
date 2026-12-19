@@ -1,5 +1,8 @@
-import { Accessibility } from 'lucide-react';
+import { useState } from 'react';
+import { Accessibility, ChevronDown, ChevronUp } from 'lucide-react';
 import { ArchitecturalDivider, MandapSideGarland } from './WeddingDecor';
+
+const PREVIEW_COUNT = 3;
 
 const TIER_META = [
   {
@@ -38,13 +41,18 @@ export default function TableDirectory({
   filterTier,
 }) {
   const hasSearch = Boolean(highlightedTableIds);
+  const [expandedSections, setExpandedSections] = useState({});
+
+  function toggleSection(sectionId) {
+    setExpandedSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
+  }
 
   return (
     <div className="relative overflow-hidden rounded-t-[32px] rounded-b-[12px] border border-[#D8C6A8] bg-[#FFFDF9] p-5 shadow-[0_14px_36px_-18px_rgba(14,26,48,0.14)] sm:p-6">
       {/* Mandap & Stage Arc flanked by Marigold Garlands */}
-      <div className="mx-auto mb-6 flex max-w-3xl items-start justify-center gap-3 sm:gap-5">
-        <MandapSideGarland side="left" className="h-18 w-16 shrink-0 sm:h-22 sm:w-20" />
-        <div className="flex-1 pt-1 text-center">
+      <div className="mx-auto mb-6 flex max-w-3xl items-center justify-center gap-4 sm:gap-6">
+        <MandapSideGarland side="left" className="h-18 w-16 shrink-0 sm:h-20 sm:w-18" />
+        <div className="flex-1 text-center">
           <svg viewBox="0 0 400 28" className="mx-auto h-7 w-full max-w-md">
             <path
               d="M 16 23 Q 200 2 384 23"
@@ -66,7 +74,7 @@ export default function TableDirectory({
           </p>
           <ArchitecturalDivider className="mt-1.5" />
         </div>
-        <MandapSideGarland side="right" className="h-18 w-16 shrink-0 sm:h-22 sm:w-20" />
+        <MandapSideGarland side="right" className="h-18 w-16 shrink-0 sm:h-20 sm:w-18" />
       </div>
 
       <div className="space-y-6">
@@ -102,6 +110,13 @@ export default function TableDirectory({
             0
           );
 
+          const isFilteredToSection = filterTier === section.id;
+          const autoExpanded = hasSearch || isFilteredToSection;
+          const isExpanded = autoExpanded || Boolean(expandedSections[section.id]);
+          const hasMore = sectionTables.length > PREVIEW_COUNT;
+          const visibleTables = isExpanded ? sectionTables : sectionTables.slice(0, PREVIEW_COUNT);
+          const remainingCount = sectionTables.length - PREVIEW_COUNT;
+
           return (
             <section key={section.id} className="border-t border-[#EFE4D4] pt-4 first:border-t-0 first:pt-0">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -114,8 +129,8 @@ export default function TableDirectory({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-                {sectionTables.map((table) => {
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleTables.map((table) => {
                   const seatedIds = assignments[table.table_id] || [];
                   const free = table.capacity - seatedIds.length;
                   const isSelected = selectedTableId === table.table_id;
@@ -132,7 +147,7 @@ export default function TableDirectory({
                       key={table.table_id}
                       type="button"
                       onClick={() => onSelectTable(table.table_id)}
-                      className={`group relative overflow-hidden rounded-t-[20px] rounded-b-[6px] border px-3 pt-3.5 pb-3 text-left transition-all ${
+                      className={`group relative overflow-hidden rounded-t-[20px] rounded-b-[6px] border px-3 pt-4 pb-3 text-left transition-all ${
                         isSelected
                           ? 'border-[#0E1A30] bg-[#FAF4E8] shadow-sm ring-1 ring-[#0E1A30]'
                           : isLateHost
@@ -148,32 +163,32 @@ export default function TableDirectory({
                         className={`absolute inset-x-0 top-0 h-1 ${section.canopyColor}`}
                       />
 
-                      <div className="mb-2.5 flex items-center justify-between gap-1 text-xs">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-serif font-bold text-[#0E1A30]">{table.table_id}</span>
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="shrink-0 font-serif font-bold text-[#0E1A30]">{table.table_id}</span>
                           {table.wheelchair_accessible && (
                             <span
                               title={`Wheelchair accessible (${table.max_wheelchairs} slots)`}
-                              className="inline-flex items-center text-[#0F766E]"
+                              className="inline-flex shrink-0 items-center text-[#0F766E]"
                             >
                               <Accessibility className="h-3.5 w-3.5" />
                             </span>
                           )}
                           {table.near_stage && (
-                            <span title="Near stage" className="text-[10px] font-medium text-[#6A5A46]">
+                            <span title="Near stage" className="shrink-0 text-[10px] font-medium text-[#6A5A46]">
                               Stage
                             </span>
                           )}
                         </div>
 
                         {isLateHost ? (
-                          <span className="font-semibold text-[#B45309]">Late RSVP</span>
+                          <span className="shrink-0 whitespace-nowrap font-semibold text-[#B45309]">Late RSVP</span>
                         ) : isChanged ? (
-                          <span className="font-semibold text-[#0F766E]">Moved</span>
+                          <span className="shrink-0 whitespace-nowrap font-semibold text-[#0F766E]">Moved</span>
                         ) : free > 0 ? (
-                          <span className="font-semibold text-[#15803D]">{free} open</span>
+                          <span className="shrink-0 whitespace-nowrap font-semibold text-[#15803D]">{free} open</span>
                         ) : (
-                          <span className="text-[#6A5A46]">Full</span>
+                          <span className="shrink-0 whitespace-nowrap text-[#6A5A46]">Full</span>
                         )}
                       </div>
 
@@ -229,6 +244,28 @@ export default function TableDirectory({
                   );
                 })}
               </div>
+
+              {hasMore && !autoExpanded && (
+                <div className="mt-3 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(section.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D8C6A8] bg-[#FAF4E8]/70 px-3.5 py-1.5 text-xs font-semibold text-[#0E1A30] transition-colors hover:border-[#C8A355] hover:bg-white"
+                  >
+                    {isExpanded ? (
+                      <>
+                        <ChevronUp className="h-3.5 w-3.5 text-[#8A6612]" />
+                        Show less
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-3.5 w-3.5 text-[#8A6612]" />
+                        Show {remainingCount} more tables
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </section>
           );
         })}

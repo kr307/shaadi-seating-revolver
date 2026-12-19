@@ -136,7 +136,7 @@ export default function TableInspector({
         className={
           isMobileSheet
             ? 'flex h-full flex-col overflow-hidden rounded-t-[24px] border-t-2 border-x border-[#0E1A30] bg-[#FFFDF9] shadow-2xl'
-            : 'sticky top-4 overflow-hidden rounded-t-[24px] rounded-b-[10px] border border-[#D8C6A8] bg-[#FFFDF9] shadow-[0_12px_32px_-16px_rgba(14,26,48,0.14)]'
+            : 'sticky top-4 overflow-hidden rounded-t-[24px] rounded-b-[10px] border border-[#C8A355]/55 bg-white shadow-[0_14px_38px_-14px_rgba(14,26,48,0.18)]'
         }
       >
         <div
@@ -148,8 +148,8 @@ export default function TableInspector({
             <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-[#D8C6A8]" aria-hidden="true" />
           )}
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <h3 className="font-serif text-base font-bold text-[#0E1A30]">
+            <div className="min-w-0">
+              <h3 className="truncate font-serif text-sm font-bold text-[#0E1A30] whitespace-nowrap">
                 {table.table_id} — {table.label}
               </h3>
               <p className="mt-0.5 text-xs text-[#6A5A46]">
@@ -157,9 +157,9 @@ export default function TableInspector({
                 {table.near_stage ? ' · Near stage' : ''}
               </p>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               <span
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                   freeSeats > 0 ? 'bg-[#E8F6EE] text-[#15803D]' : 'bg-[#EFE4D4] text-[#6A5A46]'
                 }`}
               >

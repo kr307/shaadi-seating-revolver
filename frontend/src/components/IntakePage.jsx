@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -72,6 +72,13 @@ export default function IntakePage({
   const [scanError, setScanError] = useState('');
   const [scannedResult, setScannedResult] = useState(null);
   const [dragOver, setDragOver] = useState(false);
+  const scannedSummaryRef = useRef(null);
+
+  useEffect(() => {
+    if (scannedResult && scannedSummaryRef.current) {
+      scannedSummaryRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [scannedResult]);
 
   // Manual entry state
   const [guestCount, setGuestCount] = useState(10);
@@ -327,15 +334,15 @@ export default function IntakePage({
     <div className="relative min-h-screen overflow-x-clip bg-palace-wall text-[#1B2230]">
       {/* Bespoke Midnight Navy Header with Curved Gold Architectural Silhouette */}
       <header className="relative z-20 bg-[#0E1A30] text-[#FAF3E8]">
-        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-4 pt-3.5 pb-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-4 pt-2 pb-1.5 sm:px-6">
           <div className="flex items-center gap-3.5">
             <img
               src="/swayamvaram-logo-header.png?v=2"
               alt="SwayamVaram"
-              className="h-12 w-auto shrink-0 object-contain sm:h-14"
+              className="h-10 w-auto shrink-0 object-contain sm:h-12"
             />
             <div className="hidden border-l border-[#C8A355]/35 pl-3.5 sm:block">
-              <p className="font-serif text-sm font-medium tracking-wide text-[#FAF3E8]">
+              <p className="font-serif text-xs font-medium tracking-[0.14em] text-[#FAF3E8] uppercase">
                 Shaadi aapki
               </p>
               <p className="font-serif text-xs italic tracking-wide text-[#DFC078]">
@@ -361,11 +368,11 @@ export default function IntakePage({
         {/* Floral side garlands anchored at top so they scroll naturally up out of view */}
         <PageSideGarlands />
 
-        <main className="relative z-10 mx-auto max-w-[1200px] space-y-5 px-4 py-5 sm:px-6 xl:px-14">
+        <main className="relative z-10 mx-auto max-w-[1200px] space-y-2 px-4 py-2 sm:px-6 xl:px-14">
         {hallEmptiedNotice && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#15803D]/35 bg-[#F2FBF8] px-5 py-3 text-xs text-[#15803D]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#15803D]/35 bg-[#F2FBF8] px-4 py-2 text-xs leading-tight text-[#15803D]">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
               <span>
                 <strong>Hall emptied (0 of {totalSeats} seats occupied).</strong> Ready for your next
                 wedding guest list.
@@ -391,41 +398,47 @@ export default function IntakePage({
         )}
 
         {/* Unified Pavilion-Curved Editorial Reception Folio */}
-        <article className="overflow-hidden rounded-t-[36px] rounded-b-[14px] border border-[#D8C6A8] bg-[#FFFDF9] shadow-[0_16px_44px_-18px_rgba(14,26,48,0.16)]">
+        <article className="overflow-hidden rounded-[12px] border border-[#C8A355]/35 bg-[#FFFDF9] shadow-[0_12px_36px_-22px_rgba(14,26,48,0.14)]">
           {/* Showcased Shubh Vivah Pavilion Header */}
-          <div className="border-b border-[#E5D8C5] bg-[#FAF4E8]/85 px-5 py-6 sm:px-7">
-            <div className="flex items-center justify-between gap-4">
-              <MandapSideGarland side="left" className="hidden h-22 w-18 shrink-0 sm:block" />
+          <div className="border-b border-[#C8A355]/25 bg-[#FAF4E8]/80 px-5 py-5 sm:px-8 sm:py-6">
+            <div className="flex items-center justify-between gap-4 sm:gap-6">
+              <MandapSideGarland
+                side="left"
+                className="hidden h-20 w-16 shrink-0 -rotate-[2deg] translate-y-0.5 opacity-90 sm:block"
+              />
               <div className="flex-1 text-center">
-                <OmDivider className="mb-2" />
-                <p className="font-ethnic text-sm font-bold tracking-[0.16em] text-[#9A6E1C] sm:text-base">
+                <OmDivider className="mb-1.5 opacity-85" />
+                <p className="font-ethnic text-sm font-bold tracking-[0.18em] text-[#9A6E1C] sm:text-base">
                   Shubh Vivah
                 </p>
-                <h2 className="mt-0.5 font-serif text-xl font-bold tracking-tight text-[#0E1A30] sm:text-2xl lg:text-3xl">
+                <h2 className="mt-1 font-serif text-xl font-bold tracking-tight text-[#0E1A30] sm:text-2xl lg:text-[1.9rem]">
                   Guest Seating Arrangement
                 </h2>
-                <p className="mx-auto mt-1.5 max-w-2xl text-xs tracking-wide text-[#6A5A46] sm:text-sm">
+                <p className="mx-auto mt-1.5 max-w-xl text-xs leading-snug tracking-wide text-[#6A5A46] sm:text-sm">
                   Configure your hall tables, seats, and guest rules with warm zones, wheelchair access, and family seating
                 </p>
-                <ArchitecturalDivider className="mt-2.5" />
+                <ArchitecturalDivider className="mt-3 opacity-75" />
               </div>
-              <MandapSideGarland side="right" className="hidden h-22 w-18 shrink-0 sm:block" />
+              <MandapSideGarland
+                side="right"
+                className="hidden h-20 w-16 shrink-0 rotate-[1.5deg] -translate-y-0.5 opacity-85 sm:block"
+              />
             </div>
           </div>
 
           {/* Integrated Mode Switcher & Event Name Strip */}
-          <div className="flex flex-col gap-4 border-b border-[#EDE1CE] bg-[#FFFDF9] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+          <div className="flex flex-col gap-3 border-b border-[#EDE1CE] bg-[#FFFDF9] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-7">
             <div
               role="tablist"
               aria-label="Guest list entry mode"
-              className="inline-flex rounded-full border border-[#DFD0B8] bg-[#F4ECDC] p-1"
+              className="inline-flex rounded-lg border border-[#DFD0B8] bg-[#F4ECDC] p-1"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={mode === 'spreadsheet'}
                 onClick={() => setMode('spreadsheet')}
-                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold transition-all ${
                   mode === 'spreadsheet'
                     ? 'bg-[#0E1A30] text-[#FAF3E8] shadow-xs'
                     : 'text-[#6A5A46] hover:text-[#0E1A30]'
@@ -439,7 +452,7 @@ export default function IntakePage({
                 role="tab"
                 aria-selected={mode === 'manual'}
                 onClick={() => setMode('manual')}
-                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold transition-all ${
                   mode === 'manual'
                     ? 'bg-[#0E1A30] text-[#FAF3E8] shadow-xs'
                     : 'text-[#6A5A46] hover:text-[#0E1A30]'
@@ -464,7 +477,7 @@ export default function IntakePage({
                   value={eventTitle}
                   onChange={(e) => setEventTitle(e.target.value)}
                   placeholder="Enter wedding / event name"
-                  className="w-full rounded-full border border-[#D4C3A8] bg-[#FAF6EE] px-3.5 py-1.5 text-xs text-[#0E1A30] placeholder:text-[#9A8A76] focus:border-[#0E1A30] focus:bg-white focus:outline-none"
+                  className="w-full rounded-lg border border-[#D4C3A8] bg-[#FAF6EE] px-3.5 py-1.5 text-xs text-[#0E1A30] placeholder:text-[#9A8A76] focus:border-[#0E1A30] focus:bg-white focus:outline-none"
                 />
               </div>
               <div className="flex min-w-[180px] flex-1 items-center gap-2 sm:max-w-[230px]">
@@ -480,7 +493,7 @@ export default function IntakePage({
                   value={venueName}
                   onChange={(e) => setVenueName(e.target.value)}
                   placeholder="City / Courtyard (optional)"
-                  className="w-full rounded-full border border-[#D4C3A8] bg-[#FAF6EE] px-3.5 py-1.5 text-xs text-[#0E1A30] placeholder:text-[#9A8A76] focus:border-[#0E1A30] focus:bg-white focus:outline-none"
+                  className="w-full rounded-lg border border-[#D4C3A8] bg-[#FAF6EE] px-3.5 py-1.5 text-xs text-[#0E1A30] placeholder:text-[#9A8A76] focus:border-[#0E1A30] focus:bg-white focus:outline-none"
                 />
               </div>
             </div>
@@ -503,7 +516,7 @@ export default function IntakePage({
                   onBlur={() => {
                     if (tableCountInput.trim() === '') setTableCountInput('0');
                   }}
-                  className="w-16 rounded-full border border-[#D4C3A8] bg-white px-2.5 py-1 text-center text-xs font-semibold text-[#0E1A30] focus:border-[#0E1A30] focus:outline-none"
+                  className="w-16 rounded-lg border border-[#D4C3A8] bg-white px-2.5 py-1 text-center text-xs font-semibold text-[#0E1A30] focus:border-[#0E1A30] focus:outline-none"
                 />
               </div>
 
@@ -515,7 +528,7 @@ export default function IntakePage({
                   id="hall-seats-per-table"
                   value={seatsPerTable}
                   onChange={(e) => handleSeatsPerTableChange(e.target.value)}
-                  className="rounded-full border border-[#D4C3A8] bg-white px-3 py-1 text-xs font-semibold text-[#0E1A30] focus:border-[#0E1A30] focus:outline-none"
+                  className="rounded-lg border border-[#D4C3A8] bg-white px-3 py-1 text-xs font-semibold text-[#0E1A30] focus:border-[#0E1A30] focus:outline-none"
                 >
                   {[4, 6, 8, 10, 12, 14, 16].map((n) => (
                     <option key={n} value={n}>
@@ -561,7 +574,7 @@ export default function IntakePage({
 
           {/* MODE A: SPREADSHEET UPLOAD */}
           {mode === 'spreadsheet' && (
-            <div className="space-y-5 p-5 sm:p-7">
+            <div className="space-y-3 p-6 sm:p-7">
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -574,14 +587,14 @@ export default function IntakePage({
                   const droppedFile = e.dataTransfer.files?.[0];
                   if (droppedFile) processUploadedFile(droppedFile);
                 }}
-                className={`rounded-tl-[28px] rounded-tr-[8px] rounded-br-[28px] rounded-bl-[8px] border border-dashed p-7 text-center transition-colors ${
+                className={`rounded-tl-[28px] rounded-tr-[8px] rounded-br-[28px] rounded-bl-[8px] border border-dashed p-6 text-center transition-colors sm:p-7 ${
                   dragOver
                     ? 'border-[#0F766E] bg-[#F2FBF8]'
                     : 'border-[#C8A355]/75 bg-[#FAF4E8]/65'
                 }`}
               >
-                <Upload className="mx-auto h-7 w-7 text-[#8A6612]" />
-                <p className="mt-2 text-sm font-semibold text-[#0E1A30]">
+                <Upload className="mx-auto h-6 w-6 text-[#8A6612]" />
+                <p className="mt-1.5 text-sm font-semibold text-[#0E1A30]">
                   {scanning ? 'Scanning & tracing spreadsheet...' : 'Drop your guest spreadsheet here'}
                 </p>
                 <p className="mt-1 text-xs text-[#6A5A46]">
@@ -589,8 +602,8 @@ export default function IntakePage({
                   Family, Side, Elder, Wheelchair, Warm Table, Dietary, Avoid Family)
                 </p>
 
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                  <label className="cursor-pointer rounded-full bg-[#C8A355] px-5 py-2 text-xs font-bold text-[#0E1A30] transition-colors hover:bg-[#D5B46C]">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5">
+                  <label className="cursor-pointer rounded-full bg-[#C8A355] px-5 py-1.5 text-xs font-bold text-[#0E1A30] transition-colors hover:bg-[#D5B46C]">
                     Browse Spreadsheet File
                     <input
                       type="file"
@@ -608,7 +621,7 @@ export default function IntakePage({
                     type="button"
                     onClick={handleLoadSampleCsv}
                     disabled={scanning || loading}
-                    className="rounded-full border border-[#D8C6A8] bg-white px-4 py-2 text-xs font-semibold text-[#0E1A30] hover:bg-[#FAF4E8]"
+                    className="rounded-full border border-[#D8C6A8] bg-white px-4 py-1.5 text-xs font-semibold text-[#0E1A30] hover:bg-[#FAF4E8]"
                   >
                     Load 18-Guest Sample CSV
                   </button>
@@ -617,14 +630,14 @@ export default function IntakePage({
                     type="button"
                     onClick={handleLoad400Demo}
                     disabled={scanning || loading}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#0F766E]/45 bg-[#F2FBF8] px-4 py-2 text-xs font-semibold text-[#0F766E] hover:bg-[#E1F7F1]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#0F766E]/45 bg-[#F2FBF8] px-4 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#E1F7F1]"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     Load 400-Guest Wedding Sheet
                   </button>
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-[11px] text-[#0F766E]">
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-4 text-[11px] text-[#0F766E]">
                   <button
                     type="button"
                     onClick={() =>
@@ -653,7 +666,7 @@ export default function IntakePage({
 
               {/* Traced Spreadsheet Summary & Preview */}
               {scannedResult && (
-                <div className="space-y-4 border-t border-[#EDE1CE] pt-4">
+                <div ref={scannedSummaryRef} className="space-y-4 scroll-mt-4 border-t border-[#EDE1CE] pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-tl-[18px] rounded-tr-[6px] rounded-br-[18px] rounded-bl-[6px] border border-[#15803D]/30 bg-[#F2FBF8] px-4 py-3 text-xs">
                     <div className="space-y-1">
                       <p className="font-bold text-[#0E1A30]">

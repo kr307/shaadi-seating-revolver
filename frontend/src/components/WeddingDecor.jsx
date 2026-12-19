@@ -35,9 +35,9 @@ function LeafCluster({ x, y, mirror = false }) {
  * Full-height vertical floral garland (phool ki mala) with brushed gold hook & tassel,
  * rendered softly on the left & right edges below the header.
  */
-export function VerticalGarlandSvg({ side = 'left', className = '' }) {
+export function VerticalGarlandSvg({ side = 'left', count = 16, className = '' }) {
   const isRight = side === 'right';
-  const flowerOffsets = [
+  const allFlowerOffsets = [
     { y: 26, r: 9.5, tone: 'amber', leaf: true },
     { y: 46, r: 7.5, tone: 'cream', leaf: false },
     { y: 65, r: 9.5, tone: 'saffron', leaf: true },
@@ -55,11 +55,15 @@ export function VerticalGarlandSvg({ side = 'left', className = '' }) {
     { y: 305, r: 9, tone: 'saffron', leaf: true },
     { y: 325, r: 8.5, tone: 'amber', leaf: false },
   ];
+  const flowerOffsets = allFlowerOffsets.slice(0, Math.max(1, count));
+  const lastY = flowerOffsets[flowerOffsets.length - 1].y;
+  const tasselTop = lastY + 15;
+  const viewHeight = tasselTop + 45;
 
   return (
-    <svg viewBox="0 0 56 385" className={className} aria-hidden="true">
+    <svg viewBox={`0 0 56 ${viewHeight}`} className={className} aria-hidden="true">
       <circle cx="28" cy="4" r="3.2" fill="#C8A355" />
-      <line x1="28" y1="7" x2="28" y2="352" stroke="#15803D" strokeWidth="2.2" />
+      <line x1="28" y1="7" x2="28" y2={tasselTop + 12} stroke="#15803D" strokeWidth="2.2" />
 
       {flowerOffsets.map((f, idx) => (
         <g key={idx}>
@@ -69,12 +73,12 @@ export function VerticalGarlandSvg({ side = 'left', className = '' }) {
         </g>
       ))}
 
-      <circle cx="28" cy="340" r="4" fill="#C8A355" stroke="#92400E" strokeWidth="0.8" />
-      <path d="M22,344 L34,344 L31,356 L25,356 Z" fill="#C8A355" />
-      <circle cx="28" cy="360" r="2.8" fill="#9F1239" />
-      <line x1="25" y1="363" x2="23" y2="375" stroke="#C8A355" strokeWidth="1.4" strokeLinecap="round" />
-      <line x1="28" y1="363" x2="28" y2="378" stroke="#C8A355" strokeWidth="1.6" strokeLinecap="round" />
-      <line x1="31" y1="363" x2="33" y2="375" stroke="#C8A355" strokeWidth="1.4" strokeLinecap="round" />
+      <circle cx="28" cy={tasselTop} r="4" fill="#C8A355" stroke="#92400E" strokeWidth="0.8" />
+      <path d={`M22,${tasselTop + 4} L34,${tasselTop + 4} L31,${tasselTop + 16} L25,${tasselTop + 16} Z`} fill="#C8A355" />
+      <circle cx="28" cy={tasselTop + 20} r="2.8" fill="#9F1239" />
+      <line x1="25" y1={tasselTop + 23} x2="23" y2={tasselTop + 35} stroke="#C8A355" strokeWidth="1.4" strokeLinecap="round" />
+      <line x1="28" y1={tasselTop + 23} x2="28" y2={tasselTop + 38} stroke="#C8A355" strokeWidth="1.6" strokeLinecap="round" />
+      <line x1="31" y1={tasselTop + 23} x2="33" y2={tasselTop + 35} stroke="#C8A355" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }
@@ -83,21 +87,40 @@ export function VerticalGarlandSvg({ side = 'left', className = '' }) {
  * Side garlands positioned cleanly along the outer left & right margins of the
  * cream-peach architectural wall without overlapping cards or buttons.
  */
-export function PageSideGarlands() {
+export function PageSideGarlands({ sway = true, double = true }) {
   return (
     <>
+      {/* Left corner: primary long garland + optional secondary shorter full-size garland */}
       <div
-        className="pointer-events-none absolute top-1 left-1.5 z-10 hidden w-12 opacity-90 xl:block 2xl:left-4 2xl:w-14"
+        className={`${sway ? 'garland-sway-long-left ' : ''}pointer-events-none absolute top-1 left-1.5 z-10 hidden w-12 opacity-90 xl:block 2xl:left-4 2xl:w-14`}
         aria-hidden="true"
       >
         <VerticalGarlandSvg side="left" className="h-auto w-full drop-shadow-sm" />
       </div>
+      {double && (
+        <div
+          className={`${sway ? 'garland-sway-left ' : ''}pointer-events-none absolute top-1 left-12 z-10 hidden w-12 origin-top opacity-85 xl:block 2xl:left-16 2xl:w-14`}
+          aria-hidden="true"
+        >
+          <VerticalGarlandSvg side="left" count={10} className="h-auto w-full drop-shadow-sm" />
+        </div>
+      )}
+
+      {/* Right corner: primary long garland + optional secondary shorter full-size garland */}
       <div
-        className="pointer-events-none absolute top-1 right-1.5 z-10 hidden w-12 opacity-90 xl:block 2xl:right-4 2xl:w-14"
+        className={`${sway ? 'garland-sway-long-right ' : ''}pointer-events-none absolute top-1 right-1.5 z-10 hidden w-12 opacity-90 xl:block 2xl:right-4 2xl:w-14`}
         aria-hidden="true"
       >
         <VerticalGarlandSvg side="right" className="h-auto w-full drop-shadow-sm" />
       </div>
+      {double && (
+        <div
+          className={`${sway ? 'garland-sway-right ' : ''}pointer-events-none absolute top-1 right-12 z-10 hidden w-12 origin-top opacity-85 xl:block 2xl:right-16 2xl:w-14`}
+          aria-hidden="true"
+        >
+          <VerticalGarlandSvg side="right" count={10} className="h-auto w-full drop-shadow-sm" />
+        </div>
+      )}
     </>
   );
 }
@@ -175,11 +198,7 @@ export function ArchitecturalDivider({ className = '' }) {
   return (
     <div className={`flex items-center justify-center gap-3 ${className}`} aria-hidden="true">
       <span className="h-px w-12 bg-[#C8A355]/70 sm:w-20" />
-      <svg viewBox="0 0 28 16" className="h-3.5 w-6 text-[#9A723B]" fill="none">
-        <path d="M14 1 L17.5 8 L14 15 L10.5 8 Z" stroke="currentColor" strokeWidth="1.2" />
-        <path d="M4 8 Q9 4 14 8 Q19 4 24 8" stroke="currentColor" strokeWidth="1" />
-        <circle cx="14" cy="8" r="1.4" fill="#C8A355" />
-      </svg>
+      <span className="h-1.5 w-1.5 rounded-full bg-[#C8A355]" />
       <span className="h-px w-12 bg-[#C8A355]/70 sm:w-20" />
     </div>
   );
