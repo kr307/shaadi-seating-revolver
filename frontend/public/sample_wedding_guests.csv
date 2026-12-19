@@ -1,0 +1,22 @@
+New-Item -ItemType Directory -Force -Path frontend\public | Out-Null
+@'
+Guest Name,Family,Side,Elder,Wheelchair,Warm Table,Near Stage,Dietary,Avoid Family,Preferred Table
+Rajesh Sharma,Sharma Family,Bride,No,No,No,Yes,Veg,,T01
+Sunita Sharma,Sharma Family,Bride,No,No,No,Yes,Veg,,T01
+Dada ji Sharma,Sharma Family,Bride,Yes,Yes,Yes,Yes,Jain,,T01
+Dadi ji Sharma,Sharma Family,Bride,Yes,No,Yes,Yes,Jain,,T01
+Vikram Malhotra,Malhotra Family,Groom,No,No,No,Yes,Non-Veg,Verma,
+Neha Malhotra,Malhotra Family,Groom,No,No,No,Yes,Veg,Verma,
+Nana ji Malhotra,Malhotra Family,Groom,Yes,Yes,Yes,No,Veg,Verma,
+Arvind Verma,Verma Family,Bride,No,No,No,No,Non-Veg,Malhotra,
+Meena Verma,Verma Family,Bride,No,No,Yes,No,Veg,Malhotra,
+Rohan Verma,Verma Family,Bride,No,No,No,No,Non-Veg,Malhotra,
+Harish Kapoor,Kapoor Family,Groom,Yes,Yes,Yes,No,Veg,,
+Rekha Kapoor,Kapoor Family,Groom,Yes,No,Yes,No,Veg,,
+Kabir Kapoor,Kapoor Family,Groom,No,No,No,No,Non-Veg,,
+Ananya Sen,Sen Family,Bride,No,No,No,No,Veg,,
+Arjun Sen,Sen Family,Bride,No,No,No,No,Non-Veg,,
+Priya Nair,Nair Group,Groom,No,No,No,No,Veg,,
+Dev Patel,Patel Group,Groom,No,No,No,No,Jain,,
+Riya Chatterjee,Chatterjee Family,Bride,No,No,Yes,No,Non-Veg,,
+'@ | Set-Content -Path frontend\public\sample_wedding_guests.csv -Encoding UTF8
