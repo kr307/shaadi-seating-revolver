@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import zlib
 from decimal import Decimal
 from typing import Any
 
@@ -25,6 +27,25 @@ def _from_dynamo(value: Any) -> Any:
     if isinstance(value, list):
         return [_from_dynamo(v) for v in value]
     return value
+
+
+def _hydrate_snapshot(item: dict[str, Any]) -> dict[str, Any]:
+    snapshot_gz = item.pop("plan_snapshot_gz", None)
+    if not isinstance(snapshot_gz, str) or not snapshot_gz:
+        return item
+    try:
+        raw = zlib.decompress(base64.b64decode(snapshot_gz))
+        snapshot = json.loads(raw.decode("utf-8"))
+        if isinstance(snapshot, dict):
+            if isinstance(snapshot.get("base_dataset"), dict):
+                item["base_dataset"] = snapshot["base_dataset"]
+            if isinstance(snapshot.get("added_guests"), list):
+                item["added_guests"] = snapshot["added_guests"]
+            if isinstance(snapshot.get("extra_apart_pairs"), list):
+                item["extra_apart_pairs"] = snapshot["extra_apart_pairs"]
+    except Exception as exc:
+        print("ShaadiGetPlanLambda snapshot decode warning:", repr(exc))
+    return item
 
 
 def lambda_handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
@@ -49,8 +70,9 @@ def lambda_handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any
             "body": json.dumps({"error": f"Plan '{plan_id}' not found"}),
         }
 
+    hydrated = _hydrate_snapshot(_from_dynamo(item))
     return {
         "statusCode": 200,
         "headers": CORS_HEADERS,
-        "body": json.dumps(_from_dynamo(item)),
+        "body": json.dumps(hydrated),
     }

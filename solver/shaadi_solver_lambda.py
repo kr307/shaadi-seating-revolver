@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
+import zlib
 from datetime import datetime, timezone
 from typing import Any
+
+MAX_SNAPSHOT_GZ_CHARS = 180_000
 
 
 def _ensure_dataset_defaults(dataset: dict[str, Any]) -> None:
@@ -532,6 +536,80 @@ def _build_churn_summary(
     }
 
 
+def _build_plan_snapshot_gz(
+    working_dataset: dict[str, Any],
+    all_guests: list[dict[str, Any]],
+) -> str | None:
+    """Compress base_dataset, late-RSVP added_guests, and extra keep-apart pairs for DynamoDB persistence."""
+    added_guests = [
+        g
+        for g in all_guests
+        if g.get("rsvp_status") == "late_rsvp"
+        or str(g.get("family_id") or "").startswith("FAM_LATE_")
+    ]
+    late_ids = {g["guest_id"] for g in added_guests}
+    base_guests = [g for g in all_guests if g["guest_id"] not in late_ids]
+
+    constraints = working_dataset.get("constraints") or {}
+    all_pairs = constraints.get("keep_apart_pairs") or []
+    extra_pairs = [
+        p
+        for p in all_pairs
+        if str(p.get("rule_id") or "").startswith("KAP_LATE_")
+        or p.get("guest_a") in late_ids
+        or p.get("guest_b") in late_ids
+    ]
+    extra_pair_objs = {id(p) for p in extra_pairs}
+    base_pairs = [p for p in all_pairs if id(p) not in extra_pair_objs]
+
+    all_groups = constraints.get("keep_together_groups") or []
+    base_groups = [
+        grp
+        for grp in all_groups
+        if not str(grp.get("group_id") or "").startswith("KTG_FAM_LATE_")
+        and not any(gid in late_ids for gid in grp.get("guest_ids", []))
+    ]
+
+    base_dataset: dict[str, Any] = {
+        "schema_version": working_dataset.get("schema_version", "1.0.0"),
+        "event": {
+            **(working_dataset.get("event") or {}),
+            "total_guests": len(base_guests),
+        },
+        "tables": working_dataset.get("tables") or [],
+        "guests": base_guests,
+        "constraints": {
+            **constraints,
+            "keep_together_groups": base_groups,
+            "keep_apart_pairs": base_pairs,
+        },
+    }
+    if working_dataset.get("simulated_late_rsvp"):
+        base_dataset["simulated_late_rsvp"] = working_dataset["simulated_late_rsvp"]
+
+    snapshot = {
+        "base_dataset": base_dataset,
+        "added_guests": added_guests,
+        "extra_apart_pairs": extra_pairs,
+    }
+    raw = json.dumps(snapshot, separators=(",", ":")).encode("utf-8")
+    encoded = base64.b64encode(zlib.compress(raw, level=6)).decode("ascii")
+    if len(encoded) > MAX_SNAPSHOT_GZ_CHARS:
+        return None
+    return encoded
+
+
+def _with_snapshot(
+    result: dict[str, Any],
+    working_dataset: dict[str, Any],
+    all_guests: list[dict[str, Any]],
+) -> dict[str, Any]:
+    snapshot_gz = _build_plan_snapshot_gz(working_dataset, all_guests)
+    if snapshot_gz:
+        result["plan_snapshot_gz"] = snapshot_gz
+    return result
+
+
 def _relocate_guest_to_seat(
     guest: dict[str, Any],
     tables: list[dict[str, Any]],
@@ -710,12 +788,16 @@ def solve_initial(dataset: dict[str, Any]) -> dict[str, Any]:
         assignments, tables, guest_map, working_dataset["constraints"]["keep_together_groups"], apart_lookup
     )
     metrics = audit_solution(working_dataset, assignments, guests)
-    return {
-        "event_id": working_dataset["event"]["event_id"],
-        "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
-        "metrics": metrics,
-        "assignments": assignments,
-    }
+    return _with_snapshot(
+        {
+            "event_id": working_dataset["event"]["event_id"],
+            "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
+            "metrics": metrics,
+            "assignments": assignments,
+        },
+        working_dataset,
+        guests,
+    )
 
 
 def solve_late_rsvp(
@@ -760,16 +842,20 @@ def solve_late_rsvp(
             metrics = audit_solution(
                 working_dataset, base_assignments, working_dataset["guests"], base_assignments
             )
-            return {
-                "event_id": working_dataset["event"]["event_id"],
-                "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
-                "metrics": metrics,
-                "churn_summary": _build_churn_summary(
-                    base_assignments, base_assignments, [], metrics["moved_guests"]
-                ),
-                "added_guests": [],
-                "assignments": base_assignments,
-            }
+            return _with_snapshot(
+                {
+                    "event_id": working_dataset["event"]["event_id"],
+                    "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
+                    "metrics": metrics,
+                    "churn_summary": _build_churn_summary(
+                        base_assignments, base_assignments, [], metrics["moved_guests"]
+                    ),
+                    "added_guests": [],
+                    "assignments": base_assignments,
+                },
+                working_dataset,
+                working_dataset["guests"],
+            )
         late_guests = [g for g in preset_late["guests"] if g["guest_id"] not in seated_ids]
         if preset_late.get("keep_together_group"):
             working_dataset["constraints"]["keep_together_groups"].append(
@@ -780,16 +866,20 @@ def solve_late_rsvp(
         metrics = audit_solution(
             working_dataset, base_assignments, working_dataset["guests"], base_assignments
         )
-        return {
-            "event_id": working_dataset["event"]["event_id"],
-            "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
-            "metrics": metrics,
-            "churn_summary": _build_churn_summary(
-                base_assignments, base_assignments, [], metrics["moved_guests"]
-            ),
-            "added_guests": [],
-            "assignments": base_assignments,
-        }
+        return _with_snapshot(
+            {
+                "event_id": working_dataset["event"]["event_id"],
+                "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
+                "metrics": metrics,
+                "churn_summary": _build_churn_summary(
+                    base_assignments, base_assignments, [], metrics["moved_guests"]
+                ),
+                "added_guests": [],
+                "assignments": base_assignments,
+            },
+            working_dataset,
+            working_dataset["guests"],
+        )
 
     all_guests = working_dataset["guests"] + late_guests
     guest_map = {g["guest_id"]: g for g in all_guests}
@@ -820,16 +910,20 @@ def solve_late_rsvp(
         final_assignments = copy.deepcopy(base_assignments)
         final_assignments[target["table_id"]].extend(late_ids)
         metrics = audit_solution(working_dataset, final_assignments, all_guests, base_assignments)
-        return {
-            "event_id": working_dataset["event"]["event_id"],
-            "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
-            "metrics": metrics,
-            "churn_summary": _build_churn_summary(
-                base_assignments, final_assignments, late_ids, metrics["moved_guests"]
-            ),
-            "added_guests": late_guests,
-            "assignments": final_assignments,
-        }
+        return _with_snapshot(
+            {
+                "event_id": working_dataset["event"]["event_id"],
+                "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
+                "metrics": metrics,
+                "churn_summary": _build_churn_summary(
+                    base_assignments, final_assignments, late_ids, metrics["moved_guests"]
+                ),
+                "added_guests": late_guests,
+                "assignments": final_assignments,
+            },
+            working_dataset,
+            all_guests,
+        )
 
     # Pass 2: Minimal-churn single-table eviction (respecting wheelchair, draught, and keep-apart conflicts)
     guest_group_map: dict[str, dict[str, Any]] = {}
@@ -965,16 +1059,20 @@ def solve_late_rsvp(
         best_assignments = split_candidate
 
     metrics = audit_solution(working_dataset, best_assignments, all_guests, base_assignments)
-    return {
-        "event_id": working_dataset["event"]["event_id"],
-        "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
-        "metrics": metrics,
-        "churn_summary": _build_churn_summary(
-            base_assignments, best_assignments, late_ids, metrics["moved_guests"]
-        ),
-        "added_guests": late_guests,
-        "assignments": best_assignments,
-    }
+    return _with_snapshot(
+        {
+            "event_id": working_dataset["event"]["event_id"],
+            "status": "FEASIBLE" if metrics["hard_violations"] == 0 else "CONFLICT",
+            "metrics": metrics,
+            "churn_summary": _build_churn_summary(
+                base_assignments, best_assignments, late_ids, metrics["moved_guests"]
+            ),
+            "added_guests": late_guests,
+            "assignments": best_assignments,
+        },
+        working_dataset,
+        all_guests,
+    )
 
 
 def lambda_handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:

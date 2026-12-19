@@ -41,5 +41,9 @@ def lambda_handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any
     if "added_guests" in data and data["added_guests"] is not None:
         result["added_guests"] = data["added_guests"]
 
-    table.put_item(Item=_to_dynamo(result))
+    item_to_save = dict(result)
+    if isinstance(data.get("plan_snapshot_gz"), str) and data["plan_snapshot_gz"]:
+        item_to_save["plan_snapshot_gz"] = data["plan_snapshot_gz"]
+
+    table.put_item(Item=_to_dynamo(item_to_save))
     return {**result, "saved": True}
