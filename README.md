@@ -1,4 +1,6 @@
-# SwayamVaram
+<p align="left">
+  <img src="./frontend/public/swayamvaram-logo-header.png" alt="SwayamVaram" height="64" />
+</p>
 
 > *Shaadi aapki, Zimmedari hamari* — An AWS serverless wedding seating solver and interactive floorplan manager built for **Winter Hacks (Bharat Builds Tour — WeMakeDevs x AWS Builder Center)**.
 
