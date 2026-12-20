@@ -1,156 +1,139 @@
-# SwayamVaram (Shaadi Seating Revolver)
+# SwayamVaram
 
-> **Live App:** https://shaadi-seating-planner.amplify.app/
->
-> Built for **Winter Hacks (Bharat Builds Tour — WeMakeDevs x AWS Builder Center)** · Dec 17–20, 2026
+> *Shaadi aapki, Zimmedari hamari* — An AWS serverless wedding seating solver and interactive floorplan manager built for **Winter Hacks (Bharat Builds Tour — WeMakeDevs x AWS Builder Center)**.
 
-*Shaadi aapki, Zimmedari hamari.* **SwayamVaram** is an AWS-powered winter wedding seating solver and interactive floorplan visualizer that seats **400+ guests** across heated, moderate, and draughty tables while enforcing real-world constraints — grandparents away from cold draughts, wheelchair accessibility, feuding uncles kept apart, and minimal-disruption re-seating when families RSVP at the last minute.
+**SwayamVaram** turns raw guest spreadsheets (`.csv` / `.xlsx`) or manual guest lists into constraint-verified banquet seating plans. It handles **configurable halls (`0–100` tables × `4–16` chairs/table)**, keeps elders and children away from cold draughts, honors wheelchair capacity limits, seats families together, keeps rival pairs apart, and **re-seats late RSVPs with minimal disruption** to everyone else.
 
 ---
 
-## 1. Problem & Key Capabilities
+## The Problem vs. Our Solution
 
-At a North Indian winter wedding, seating 400 guests is never just filling 45 tables:
-- **Draught protection (`avoid_draught`):** Grandparents, elders, and young children must never be placed at `entrance_draught` or `window_draught` tables.
-- **Wheelchair accessibility (`requires_wheelchair`):** Guests using wheelchairs must be seated at `wheelchair_accessible` tables within `max_wheelchairs` slot limits.
-- **Family & conflict rules:** Families stay seated together (`keep_together_groups`), while conflicting pairs — like *"those two uncles"* (`keep_apart_pairs`) — are kept at separate tables.
-- **Warm-table contention:** `277` guests prefer warm tables (`prefers_warm_table: true`) while the venue only has `180` warm seats (`18` warm tables), requiring priority-ranked placement and warm-swap optimization.
-- **The hard part (Last-minute RSVPs):** When a family confirms at the last minute (the preset 6-member **Chawla family** or custom families added via **Add Custom Family**), the solver accommodates them while keeping existing guest movement (`guests_moved_from_previous`) as low as possible, with full edit/delete management (`CustomRsvpManager`).
-- **Flexible Guest Intake & Shareable Plans:** Start from the 400-guest demo sheet, the 18-guest sample CSV, upload a custom `.csv`/`.xlsx` spreadsheet, enter guests manually, configure custom hall table counts (`Empty Hall`), and share persisted plans via `?planId=...` URLs.
+Seating 400 guests at a North Indian winter wedding is a real constraint-optimization problem—not just filling chairs:
 
----
-
-## 2. AWS Architecture
-
-```text
-[AWS Amplify: https://shaadi-seating-planner.amplify.app/]
-        │
-        ├── POST /generate  ──► [API Gateway HTTP API] ──► [ShaadiTriggerLambda]
-        │                                                         │ (validates capacity & triggers)
-        │                                                         ▼
-        │                                              [AWS Step Functions: ShaadiSeatingStateMachine]
-        │                                                ├── 1. ShaadiSolverLambda  (BFS / minimal-churn solve)
-        │                                                └── 2. ShaadiSavePlanLambda (save snapshot to DynamoDB)
-        │
-        ├── GET /plan/{planId} ──► [API Gateway HTTP API] ──► [ShaadiGetPlanLambda] ──► [DynamoDB: ShaadiPlans]
-        │
-        └── POST /scan (optional / local fallback) ──► [ShaadiScanLambda] (CSV / XLSX / OCR / Textract parser)
-```
-
-### AWS Services Used
-- **AWS Amplify (`amplify.yml`):** Builds and hosts the React 18 + Vite + Tailwind CSS frontend (`frontend/`), connected to the live AWS API (`Connected to AWS API`), with an offline JS solver fallback (`frontend/src/solver/localSolver.js`) when `VITE_API_BASE_URL` is unset.
-- **Amazon API Gateway (HTTP API — `ShaadiHttpApi`):** Exposes `POST /generate` and `GET /plan/{planId}` with CORS enabled.
-- **AWS Lambda (Python 3.12):**
-  - `ShaadiTriggerLambda` (`solver/shaadi_trigger_lambda.py`): Validates request payloads, `new_family` inputs, and venue seat/wheelchair capacity (`CAPACITY_EXCEEDED` / `WHEELCHAIR_CAPACITY_EXCEEDED`), starts `ShaadiSeatingStateMachine`, and returns the solved plan.
-  - `ShaadiSolverLambda` (`solver/shaadi_solver_lambda.py`): Zero-dependency constraint solver supporting custom hall table counts, warm-table swap optimization, `preferred_table_id`, named `members[]`, 3-pass minimal-churn late-RSVP re-solving (direct placement → minimal-churn eviction → split fallback), and compressed snapshot generation (`plan_snapshot_gz`).
-  - `ShaadiSavePlanLambda` (`solver/shaadi_save_plan_lambda.py`): Persists plans, `metrics`, `churn_summary`, `added_guests`, and `plan_snapshot_gz` to DynamoDB.
-  - `ShaadiGetPlanLambda` (`solver/shaadi_get_plan_lambda.py`): Fetches and hydrates saved seating plans (including `base_dataset`, `added_guests`, and `extra_apart_pairs`) by `planId` from DynamoDB for shareable `?planId=...` links.
-  - `ShaadiScanLambda` (`solver/shaadi_scan_lambda.py`): Zero-dependency `.csv`, `.xlsx`, OCR text, and Amazon Textract guest-list scanner (`frontend/src/api.js` falls back cleanly to local browser parsing for `.csv`/`.xlsx` if `/scan` is not mounted).
-- **AWS Step Functions (`infra/step_function.asl.json`):** Standard state machine (`ShaadiSeatingStateMachine`) chaining `ShaadiSolverLambda` → `ShaadiSavePlanLambda` with exponential-backoff retries.
-- **Amazon DynamoDB (`ShaadiPlans`):** Pay-per-request table keyed on `planId`.
+| What the Problem Asks | How SwayamVaram Solves It |
+| --- | --- |
+| **Protect elders & children from cold draughts** | Guests marked `avoid_draught` are strictly blocked from `entrance_draught` and `window_draught` tables. |
+| **Respect wheelchair capacity limits** | Guests with `requires_wheelchair` are placed only at `wheelchair_accessible` tables within each table's `max_wheelchairs` limit. |
+| **Keep families together** | Family groups (`keep_together_groups`) are placed atomically at the same table to avoid splitting relatives. |
+| **Keep conflicting guests apart** | Rival pairs (`keep_apart_pairs`, e.g., feuding uncles) are never assigned to the same table. |
+| **Handle warm-seat contention** | When `277` guests prefer warm tables but only `180` warm seats exist, priority-ranked placement + warm-swap optimization (`_optimize_warm_swaps`) maximizes satisfaction. |
+| **Accommodate last-minute RSVPs with minimal churn** | A 3-pass re-solver (direct placement → 3-hop BFS minimal-churn relocation → split fallback) seats late families while moving as few existing guests as possible. |
 
 ---
 
-## 3. Repository Structure
+## Key Features
 
-```text
-shaadi-seating-revolver/
-├── contract.json                             # JSON Schema (Draft 2020-12) shared across UI, Lambdas, and dataset
-├── demo_400.json                             # 400-guest winter wedding dataset + 6-guest simulated late RSVP
-├── amplify.yml                               # AWS Amplify build configuration for frontend/
-├── scripts/
-│   ├── generate_demo_400.py                  # Deterministic generator for demo_400.json
-│   ├── generate_hard_400_csv.py              # Generator for frontend/public/hard_400_stress_guests.csv
-│   └── validate_dataset.py                   # Validates demo_400.json against contract.json + feasibility checks
-├── solver/
-│   ├── shaadi_solver_lambda.py               # Initial constraint solver & minimal-churn late-RSVP re-solver
-│   ├── shaadi_trigger_lambda.py              # HTTP POST /generate handler + pre-flight capacity validation
-│   ├── shaadi_save_plan_lambda.py            # DynamoDB persistence Lambda (including plan_snapshot_gz)
-│   ├── shaadi_get_plan_lambda.py             # HTTP GET /plan/{planId} DynamoDB reader & snapshot hydrator
-│   ├── shaadi_scan_lambda.py                 # CSV / XLSX / OCR text / Textract guest-list scanner Lambda
-│   └── test_lambdas.py                       # Unit, mocked AWS wrapper, scan, and hard-400 stress test suite
-├── infra/
-│   ├── template.yaml                         # AWS SAM template (DynamoDB, 4 Lambdas, Step Functions, HTTP API)
-│   └── step_function.asl.json                # Step Functions ASL definition
-├── frontend/
-│   ├── package.json                          # React 18, Vite 6, Tailwind CSS v4, lucide-react
-│   ├── public/
-│   │   ├── sample_wedding_guests.csv         # 18-guest sample CSV for quick intake testing
-│   │   ├── hard_400_stress_guests.csv        # 400-guest extreme stress CSV (28/28 wheelchairs, 296 feuds)
-│   │   ├── swayamvaram-logo.png
-│   │   └── swayamvaram-logo-header.png
-│   └── src/
-│       ├── App.jsx                           # Main workspace, shareable plan links, search, filters, Late RSVP flow
-│       ├── api.js                            # AWS API client (/generate, /plan/{planId}, /scan) + local fallbacks
-│       ├── solver/localSolver.js             # Browser-side constraint solver mirroring the Lambda contract
-│       ├── utils/
-│       │   ├── hallGenerator.js              # Dynamic venue & table layout generator for custom table counts
-│       │   └── spreadsheetParser.js          # Client-side CSV/XLSX parser & dataset normalizer
-│       └── components/
-│           ├── IntakePage.jsx                # Multi-mode onboarding (400-guest sheet, CSV/XLSX, manual, Empty Hall)
-│           ├── TableDirectory.jsx            # Mandap & Stage arc + 2x5 numbered seat grid per table
-│           ├── Floorplan2D.jsx               # Interactive 2D SVG venue blueprint using table x/y coordinates
-│           ├── RulesView.jsx                 # Live rule compliance checks & Keep-Apart Pairs table
-│           ├── TableInspector.jsx            # Guest inspector panel with dietary, accessibility & rival links
-│           ├── LateRsvpModal.jsx             # Custom Late-RSVP family form (elders, wheelchairs, keep-apart)
-│           ├── CustomRsvpManager.jsx         # Edit/delete manager for custom RSVP families and members
-│           ├── OnboardingTour.jsx            # Interactive 9-step walkthrough for first-time visitors & judges
-│           └── WeddingDecor.jsx              # SwayamVaram marigold garlands, arches & dividers
-└── README.md
-```
+- **Guest List Intake:** Upload `.csv`, `.xlsx`, or `.tsv` spreadsheets (`ShaadiScanLambda` or browser parser), load the 18-guest sample or 400-guest demo sheet, or enter guests manually.
+- **Dynamic Hall Configuration:** Adjust hall size on the fly (`0–100` tables, `4–16` chairs per table) with live seat and wheelchair-slot capacity checks and one-click **Auto-fit Hall**.
+- **Interactive Seating Plan:** Browse tables by thermal zone (*Warm*, *Moderate*, *Breeze*), search guests/families/table IDs, and expand/collapse sections (3 tables previewed per section with *Show more*).
+- **2D Venue Floorplan Map:** Interactive SVG layout plotted from table coordinates showing stage, thermal zones, wheelchair badges, and selection states.
+- **Table Inspector & Live Editing:** Inspect seated guests, view dietary preferences and rule constraints, move or delete guests, and delete/manage custom RSVP families.
+- **Rules & Conflicts Dashboard:** Live compliance verification for draught protection, wheelchair limits, keep-together families, and keep-apart pairs.
+- **Shareable Plan Links:** Persist solved snapshots to Amazon DynamoDB and reopen them instantly via `?planId=...`.
+- **Offline Fallback Mode:** When `VITE_API_BASE_URL` is unset, the frontend automatically runs a matching browser-side solver (`frontend/src/solver/localSolver.js`) so the app works seamlessly offline.
 
 ---
 
-## 4. Data Contract, Datasets & Verified Results
+## AWS Serverless Architecture
 
-All components communicate using [`contract.json`](./contract.json).
+![SwayamVaram AWS Serverless Wedding Seating Planner Architecture](./docs/architecture/architecture-overview.jpg)
 
-### Dataset Highlights (`demo_400.json`)
-- **Tables (`45` tables, `450` seats):**
-  - `18` **Warm** tables (`180` seats) — `indoor_core` & `heater_patio`
-  - `17` **Moderate** tables (`170` seats) — `tent_center`
-  - `10` **Draughty** tables (`100` seats) — `entrance_draught` & `window_draught`
-  - `14` **Wheelchair-accessible** tables (`28` total wheelchair slots)
-- **Guests (`400` confirmed + `6` simulated late RSVP):**
-  - `51` guests with `avoid_draught: true` (grandparents, elders, young children)
-  - `14` guests with `requires_wheelchair: true`
-  - `277` guests with `prefers_warm_table: true` (contending for `180` warm seats)
-- **Constraints:**
-  - `91` `keep_together_groups` (family & friend parties of 2–7 guests)
-  - `6` `keep_apart_pairs` (including `Chacha Ramesh Sharma` & `Tauji Suresh Verma`)
-  - `simulated_late_rsvp`: `FAM_LATE_01` (6-member Chawla family arriving late, including 1 grandparent using a wheelchair)
+The application is split into four clean serverless layers:
 
-### Verified Test Suite Results (`python solver/test_lambdas.py`)
-- **Initial 400-guest solve (`demo_400.json`):** `400` seated · `0` hard violations · `0` split families.
-- **Late RSVP + chained + named `members[]` + Empty Hall:** Passed (`0` violations).
-- **SavePlan / GetPlan / Trigger Lambda wrapper tests:** Passed.
-- **Scan Lambda (CSV, XLSX, OCR text, Textract fallback):** Passed.
-- **Hard 400 Stress Suite (`hard_400_stress_guests.csv`):** `28/28` wheelchair slots saturated, `137` elders, `296` keep-apart feuds, `418` chained guests, overflow guards (`CAPACITY_EXCEEDED` / `WHEELCHAIR_CAPACITY_EXCEEDED`), `168` warm preferences satisfied, `0` violations, `0` splits.
+### 1. Client & Frontend Layer (`AWS Amplify`)
+- **Stack:** React 18, Vite 6, Tailwind CSS v4, `lucide-react`.
+- **Hosting & CI/CD:** Built and deployed via [`amplify.yml`](./amplify.yml).
+- **Modules:** Spreadsheet upload / manual intake, dynamic hall configurator, seating plan table grid, 2D floorplan map, table inspector drawer, late-RSVP re-solver modal, and shareable plan links.
+
+<details>
+<summary>View Portion 1 Diagram — Client & Frontend Layer</summary>
+
+![Portion 1: Client & Frontend](./docs/architecture/portion-1-frontend.jpg)
+</details>
+
+### 2. API & Routing Layer (`Amazon API Gateway`)
+- **HTTP API (`ShaadiHttpApi`)** handles CORS preflight (`OPTIONS`), routing, and rate limiting across three endpoints:
+
+| Method & Route | Target Lambda | Purpose |
+| --- | --- | --- |
+| `POST /scan` | `ShaadiScanLambda` | Parses uploaded `.csv` / `.xlsx` guest sheets into structured JSON |
+| `POST /generate` | `ShaadiTriggerLambda` | Validates capacity & triggers the Step Functions seating workflow |
+| `GET /plan/{planId}` | `ShaadiGetPlanLambda` | Fetches and decompresses a saved seating plan from DynamoDB |
+
+<details>
+<summary>View Portion 2 Diagram — API & Routing Layer</summary>
+
+![Portion 2: API & Routing](./docs/architecture/portion-2-api-gateway.jpg)
+</details>
+
+### 3. Compute & Orchestration Layer (`AWS Step Functions` + `AWS Lambda`)
+- **Orchestration (`ShaadiSeatingStateMachine`):** Chains solver execution and persistence with retries:
+  `Trigger → Run Solver → Save Plan → Response`
+- **Lambda Functions (`solver/`, Python 3.12):**
+  - **`ShaadiScanLambda`** (`solver/shaadi_scan_lambda.py`): Parses CSV, XLSX, and spreadsheet text into the shared data contract.
+  - **`ShaadiTriggerLambda`** (`solver/shaadi_trigger_lambda.py`): Validates request payloads and venue seat/wheelchair capacity (`CAPACITY_EXCEEDED` / `WHEELCHAIR_CAPACITY_EXCEEDED`), then starts Step Functions.
+  - **`ShaadiSolverLambda`** (`solver/shaadi_solver_lambda.py`): Zero-dependency constraint solver featuring priority-ranked warm placement, hill-climbing warm-swap optimization, and a 3-hop BFS minimal-churn late-RSVP re-solver.
+  - **`ShaadiSavePlanLambda`** (`solver/shaadi_save_plan_lambda.py`): Compresses the full plan snapshot (`gzip` + `base64`) and writes it to DynamoDB.
+  - **`ShaadiGetPlanLambda`** (`solver/shaadi_get_plan_lambda.py`): Reads from DynamoDB and decompresses `plan_snapshot_gz` for instant browser load.
+
+<details>
+<summary>View Portion 3 Diagram — Compute & Orchestration Layer</summary>
+
+![Portion 3: Compute & Orchestration](./docs/architecture/portion-3-compute-orchestration.jpg)
+</details>
+
+### 4. Persistence & Storage Layer (`Amazon DynamoDB`)
+- **Table Name:** `ShaadiPlans` (Pay-per-request / on-demand billing)
+- **Partition Key:** `planId` (`String`)
+- **Stored Attributes:**
+
+| Attribute | Type | Description |
+| --- | --- | --- |
+| `planId` | String (PK) | Unique identifier used in shareable URLs (`?planId=...`) |
+| `assignments` | JSON Map | Mapping of `table_id → [guest_id, ...]` |
+| `metrics` | JSON Map | Seated count, violation counts, warm preferences met, churn stats |
+| `plan_snapshot_gz` | String | `gzip` + `base64` compressed full snapshot (stays well under DynamoDB's 400 KB item limit) |
+| `updatedAt` | String | ISO-8601 UTC timestamp of the last save |
+
+<details>
+<summary>View Portion 4 Diagram — Persistence & Storage Layer</summary>
+
+![Portion 4: Persistence & Storage](./docs/architecture/portion-4-persistence-dynamodb.jpg)
+</details>
 
 ---
 
-## 5. API Endpoints & Solver Contract
+## Verified Benchmark (`demo_400.json`)
+
+All layers share the schema defined in [`contract.json`](./contract.json).
+
+- **Venue:** `45` tables (`450` seats) — `18` Warm (`180` seats), `17` Moderate (`170` seats), `10` Draughty (`100` seats), `14` Wheelchair-accessible (`28` slots).
+- **Guests:** `400` confirmed + `6` simulated late RSVP (`51` `avoid_draught`, `14` `requires_wheelchair`, `277` `prefers_warm_table`).
+- **Constraints:** `91` `keep_together_groups` and `6` `keep_apart_pairs`.
+
+| Scenario | Guests Seated | Hard Violations | Split Families | Warm Met | Existing Guests Moved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial Solve (`action: "solve"`) | `400` | `0` | `0` | `154` | — |
+| Late RSVP (`+6` Chawla family) | `406` | `0` | `0` | `154` | **`5`** |
+
+---
+
+## API Reference
 
 ### `POST /generate`
-Triggers `ShaadiTriggerLambda` → `ShaadiSeatingStateMachine`.
-
-**Request body:**
 ```json
 {
   "action": "solve",
   "dataset": { "...": "contents of demo_400.json" }
 }
 ```
-For late RSVPs (`action: "late_rsvp"`), pass `previous_assignments` and optionally a custom `new_family` object (`family_name`, `side`, `guest_count`, `elder_count`, `wheelchair_count`, `prefers_warm_table`, `avoid_family_ids`, `members`, `preferred_table_id`).
+For late RSVPs, set `"action": "late_rsvp"` and include `previous_assignments` (and optionally a custom `new_family` object).
 
-**Response (`200 OK`):**
 ```json
 {
   "planId": "WED_WINTER_2026-a1b2c3d4",
-  "event_id": "WED_WINTER_2026",
-  "action": "late_rsvp",
   "status": "FEASIBLE",
-  "updatedAt": "2026-12-20T03:00:00+00:00",
+  "updatedAt": "2026-12-18T08:00:00+00:00",
   "metrics": {
     "total_guests_seated": 406,
     "hard_violations": 0,
@@ -158,17 +141,9 @@ For late RSVPs (`action: "late_rsvp"`), pass `previous_assignments` and optional
     "wheelchair_violations": 0,
     "keep_apart_violations": 0,
     "split_families": 0,
-    "warm_preferences_satisfied": 153,
-    "guests_moved_from_previous": 6,
-    "moved_guests": []
+    "warm_preferences_satisfied": 154,
+    "guests_moved_from_previous": 5
   },
-  "churn_summary": {
-    "new_guests_seated": 6,
-    "existing_guests_unchanged": 394,
-    "existing_guests_moved": 6,
-    "moved_details": []
-  },
-  "added_guests": [],
   "assignments": {
     "T01": ["G001", "G002", "G003"]
   }
@@ -176,40 +151,64 @@ For late RSVPs (`action: "late_rsvp"`), pass `previous_assignments` and optional
 ```
 
 ### `GET /plan/{planId}`
-Fetches and hydrates a previously solved plan (including `base_dataset`, `added_guests`, and `extra_apart_pairs` from `plan_snapshot_gz`) from the `ShaadiPlans` DynamoDB table via `ShaadiGetPlanLambda`.
-
-### `POST /scan` *(optional — `ShaadiScanLambda`)*
-Normalizes uploaded `.csv`, `.xlsx`, `ocr_text`, or image/PDF documents (via Amazon Textract) into the `contract.json` dataset structure.
+Returns the saved seating plan snapshot from `ShaadiPlans` in DynamoDB.
 
 ---
 
-## 6. Setup, Testing & Deployment
+## Repository Structure
 
-### 1. Validate Dataset & Run Lambda Tests Locally
+```text
+shaadi-seating-revolver/
+├── contract.json                        # Shared JSON Schema across UI, Lambdas, and dataset
+├── demo_400.json                        # 400-guest winter wedding dataset + 6-guest late RSVP
+├── amplify.yml                          # AWS Amplify build config for frontend/
+├── docs/architecture/                   # AWS architecture & layer diagrams
+├── infra/
+│   ├── template.yaml                    # AWS SAM template (DynamoDB, Lambdas, Step Functions, HTTP API)
+│   └── step_function.asl.json           # Step Functions ASL workflow definition
+├── solver/
+│   ├── shaadi_scan_lambda.py            # CSV / XLSX guest sheet parser Lambda
+│   ├── shaadi_trigger_lambda.py         # POST /generate handler + capacity validation
+│   ├── shaadi_solver_lambda.py          # Constraint solver & 3-hop BFS late-RSVP re-solver
+│   ├── shaadi_save_plan_lambda.py       # Gzip snapshot compressor & DynamoDB writer
+│   ├── shaadi_get_plan_lambda.py        # DynamoDB reader & snapshot decompressor
+│   └── test_lambdas.py                  # Local unit & mocked boto3 smoke tests
+├── scripts/
+│   ├── generate_demo_400.py             # Deterministic demo_400.json generator
+│   └── validate_dataset.py              # Schema & feasibility validator
+└── frontend/
+    └── src/
+        ├── App.jsx                      # Main dashboard, filters, search, and Late RSVP flow
+        ├── api.js                       # API Gateway client with automatic offline fallback
+        ├── solver/localSolver.js        # Browser-side solver mirroring Lambda behavior
+        ├── utils/                       # Hall generator & spreadsheet parser utilities
+        └── components/                  # IntakePage, TableDirectory, Floorplan2D, TableInspector, RulesView
+```
+
+---
+
+## Local Setup & Deployment
+
+### 1. Validate Dataset & Run Backend Tests
 ```bash
 git clone https://github.com/kr307/shaadi-seating-revolver.git
 cd shaadi-seating-revolver
 
-# Validate demo_400.json against contract.json + constraint feasibility
 python scripts/validate_dataset.py
-
-# Run solver, scan, wrapper, and hard-400 stress tests
 python solver/test_lambdas.py
-```
-
-To regenerate `demo_400.json` deterministically:
-```bash
-python scripts/generate_demo_400.py
 ```
 
 ### 2. Run the Frontend Locally
 ```bash
 cd frontend
 npm install
-# Optional: point to your deployed API Gateway URL (omit to use localSolver fallback)
-# echo "VITE_API_BASE_URL=https://<api-id>.execute-api.<region>.amazonaws.com" > .env.local
 npm run dev
 ```
+*(Optional)* To connect to a live AWS backend, create `frontend/.env.local`:
+```bash
+VITE_API_BASE_URL=https://<api-id>.execute-api.<region>.amazonaws.com
+```
+When omitted, the app automatically uses `localSolver.js`.
 
 ### 3. Deploy Backend with AWS SAM
 ```bash
@@ -217,26 +216,4 @@ cd infra
 sam build
 sam deploy --guided
 ```
-Copy the `ApiInvokeUrl` stack output into `VITE_API_BASE_URL` in **AWS Amplify** environment variables to connect the hosted frontend to the live Step Functions + Lambda + DynamoDB backend.
-
----
-
-## 7. Demo Video & Submission Checklist
-
-- [x] `contract.json` & validated 400-guest `demo_400.json` dataset
-- [x] Initial 400-guest solver, minimal-churn late-RSVP re-solver & hard-400 stress suite passing
-- [x] Interactive SwayamVaram frontend (intake screen, Mandap seat grid, 2D floorplan map, rule compliance, table inspector & onboarding tour)
-- [x] Custom `new_family` Late-RSVP form, `CustomRsvpManager`, and shareable DynamoDB `?planId=` links
-- [x] Live AWS SAM stack & Amplify deployment verified end-to-end (`Connected to AWS API` at https://shaadi-seating-planner.amplify.app/)
-- [ ] Student verification completed on AWS Builder Center (SheerID)
-- [ ] Demo video recorded (< 3 minutes): *[TODO: Add YouTube / Loom link]*
-
----
-
-## 8. Team & Roles
-
-| Member | GitHub | Focus Area |
-| --- | --- | --- |
-| Kritika Raj | [`@kr307`](https://github.com/kr307) | Data contract (`contract.json`), 400-guest demo dataset (`demo_400.json`), validation scripts, custom Late-RSVP frontend wiring, documentation & demo |
-| Ankit Ranjan | [`@ARC7666`](https://github.com/ARC7666) | SwayamVaram frontend UI (`IntakePage`, `TableDirectory`, `Floorplan2D`, `RulesView`, `TableInspector`, `WeddingDecor`), AWS Amplify deployment, SAM infra & solver enhancements |
-| Subhayan Mukherjee | [`@shubh-exe23`](https://github.com/shubh-exe23) | AWS Lambda & Step Functions backend (`ShaadiTriggerLambda`, `ShaadiSolverLambda`, `ShaadiSavePlanLambda`, `ShaadiGetPlanLambda`, `ShaadiScanLambda`), DynamoDB snapshots, `OnboardingTour`, stress test suite |
+Set the resulting `ApiInvokeUrl` stack output as `VITE_API_BASE_URL` in **AWS Amplify** to connect the hosted frontend to the live AWS API.
